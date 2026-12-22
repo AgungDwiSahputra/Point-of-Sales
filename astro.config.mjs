@@ -27,7 +27,7 @@ export default defineConfig({
     AstroPWA({
       registerType: 'autoUpdate',
       injectRegister: null, // registrasi manual lewat src/pwa.ts, lihat index.astro
-      includeAssets: ['favicon.ico', 'icons/logo-persegi.webp', 'icons/logo-tittle.webp'],
+      includeAssets: ['favicon.ico', 'icons/logo-mark.svg'],
       manifest: {
         name: 'Sahma.id — POS System',
         short_name: 'Sahma.id',
@@ -40,7 +40,7 @@ export default defineConfig({
         icons: [
           { src: `${base}/icons/icon-192.png`, sizes: '192x192', type: 'image/png' },
           { src: `${base}/icons/icon-512.png`, sizes: '512x512', type: 'image/png' },
-          { src: `${base}/icons/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: `${base}/icons/icon-512-maskable.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

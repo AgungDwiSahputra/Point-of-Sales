@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
+import { BrandMark } from '@/components/BrandLogo';
 import type { Profile } from '@/features/auth/profile';
-import { assetUrl } from '@/lib/assetUrl';
 import { navItemsFor, type View } from './navigation';
 
 interface AppShellProps {
@@ -19,7 +19,7 @@ export default function AppShell({ profile, view, onViewChange, children }: AppS
   return (
     <div class="min-h-dvh bg-page text-ink lg:pl-60">
       <aside class="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col gap-6 bg-linear-to-b from-brand to-brand-strong p-4 text-white lg:flex">
-        <StoreIdentity name={profile.store_name} role={roleLabel} />
+        <StoreIdentity name={profile.store_name} role={roleLabel} inverse />
         <nav aria-label="Menu utama" class="flex flex-col gap-1">
           {items.map(({ key, label, icon: Icon }) => (
             <button
@@ -72,10 +72,10 @@ export default function AppShell({ profile, view, onViewChange, children }: AppS
   );
 }
 
-function StoreIdentity({ name, role }: { name: string; role: string }) {
+function StoreIdentity({ name, role, inverse = false }: { name: string; role: string; inverse?: boolean }) {
   return (
     <div class="flex min-w-0 items-center gap-3">
-      <img src={assetUrl('icons/logo-persegi.webp')} alt="" class="size-10 shrink-0 rounded-xl" />
+      <BrandMark variant={inverse ? 'inverse' : 'default'} class="size-10 shrink-0" />
       <div class="min-w-0">
         <p class="truncate text-sm font-semibold">{name}</p>
         <p class="truncate text-xs">{role}</p>
