@@ -11,6 +11,9 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
-    "types": ["vite-plugin-pwa/client"]
+    "types": ["vite-plugin-pwa/client"],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   }
 }

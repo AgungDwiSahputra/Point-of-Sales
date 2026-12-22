@@ -1,0 +1,210 @@
+import { PGlite } from '@electric-sql/pglite';
+import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+const OWNER_A = 'aaaaaaaa-0000-4000-8000-000000000000';
+const OWNER_B = 'bbbbbbbb-0000-4000-8000-000000000000';
+const CASHIER = 'cccccccc-0000-4000-8000-000000000000';
+const PRODUCT = 'dddddddd-0000-4000-8000-000000000001';
+const PRODUCT_2 = 'dddddddd-0000-4000-8000-000000000002';
+const TX = 'eeeeeeee-0000-4000-8000-000000000001';
+
+const migrations = import.meta.glob<string>('../migrations/*.sql', { query: '?raw', import: 'default', eager: true });
+
+const db = new PGlite({ extensions: { uuid_ossp } });
+
+beforeAll(async () => {
+  // Tiruan minimal lingkungan Supabase: schema auth, role, dan hak akses bawaan.
+  await db.exec(`
+    create role anon; create role authenticated;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+    create function auth.uid() returns uuid language sql stable
+      as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+    grant usage on schema auth to anon, authenticated;
+    alter default privileges in schema public grant all on tables to anon, authenticated;
+    alter default privileges in schema public grant execute on functions to anon, authenticated;
+    insert into auth.users values ('${OWNER_A}'), ('${OWNER_B}'), ('${CASHIER}');
+  `);
+  for (const file of Object.keys(migrations).sort()) await db.exec(migrations[file]);
+}, 60_000);
+
+beforeEach(async () => {
+  await db.exec(`
+    begin;
+    insert into profiles (id, store_name) values ('${OWNER_A}', 'Toko A'), ('${OWNER_B}', 'Toko B');
+    insert into products (id, user_id, name, price, stock) values
+      ('${PRODUCT}', '${OWNER_A}', 'Kopi', 5000, 10), ('${PRODUCT_2}', '${OWNER_A}', 'Teh', 3000, 1);
+  `);
+});
+afterEach(() => db.exec('rollback; reset role;'));
+
+async function as<T = Record<string, unknown>>(uid: string, sql: string, params: unknown[] = []): Promise<T[]> {
+  await db.exec(`savepoint call; set local role authenticated; set local test.uid = '${uid}';`);
+  try {
+    return (await db.query<T>(sql, params)).rows;
+  } catch (error) {
+    await db.exec('rollback to savepoint call');
+    throw error;
+  } finally {
+    await db.exec('reset role');
+  }
+}
+
+async function joinAsCashier(): Promise<void> {
+  const [{ code }] = await as<{ code: string }>(OWNER_A, 'select code from create_cashier_invite()');
+  await as(CASHIER, 'select join_store($1, $2)', [code.toLowerCase(), 'Sari']);
+}
+
+const payload = (overrides: Record<string, unknown> = {}) => ({
+  id: TX,
+  user_id: OWNER_A,
+  total_amount: 10_000,
+  payment_method: 'cash',
+  cash_received: 20_000,
+  items: [{ product_id: PRODUCT, name: 'Kopi', price: 5_000, qty: 2 }],
+  client_created_at: '2026-07-15T03:00:00Z',
+  ...overrides,
+});
+
+async function sync(uid: string, tx: object, deducted: string[] = []): Promise<string> {
+  const rows = await as<{ status: string }>(uid, 'select sync_transaction($1::jsonb, $2::uuid[]) as status', [
+    JSON.stringify(tx),
+    deducted,
+  ]);
+  return rows[0].status;
+}
+
+async function stock(id = PRODUCT): Promise<number> {
+  return (await db.query<{ stock: number }>('select stock from products where id = $1', [id])).rows[0].stock;
+}
+
+describe('isolasi antar-toko', () => {
+  it('toko lain tidak bisa membaca atau mengubah produk', async () => {
+    expect(await as(OWNER_B, 'select * from products')).toHaveLength(0);
+    await as(OWNER_B, `update products set price = 1 where id = '${PRODUCT}'`);
+    const { rows } = await db.query<{ price: string }>(`select price from products where id = '${PRODUCT}'`);
+    expect(Number(rows[0].price)).toBe(5000);
+  });
+
+  it('menolak transaksi yang disisipkan ke toko lain', async () => {
+    await expect(
+      as(
+        OWNER_B,
+        `insert into transactions (id, user_id, cashier_id, total_amount, items, client_created_at)
+         values ('${TX}', '${OWNER_A}', '${OWNER_B}', 1, '[]', now())`
+      )
+    ).rejects.toThrow(/row-level security/);
+    await expect(sync(OWNER_B, payload())).rejects.toThrow(/tidak berhak/);
+  });
+
+  it('pengguna tidak bisa menjadikan dirinya kasir toko lain', async () => {
+    await expect(
+      as(OWNER_B, `update profiles set role = 'cashier', owner_id = '${OWNER_A}' where id = '${OWNER_B}'`)
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      as(
+        CASHIER,
+        `insert into profiles (id, store_name, role, owner_id) values ('${CASHIER}', 'x', 'cashier', '${OWNER_A}')`
+      )
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  it('decrement_stock menolak toko lain dan qty negatif', async () => {
+    await as(OWNER_B, `select decrement_stock('${PRODUCT}', 1)`);
+    await as(OWNER_A, `select decrement_stock('${PRODUCT}', -5)`);
+    expect(await stock()).toBe(10);
+  });
+
+  it('pemilik tetap bisa mengubah nama dan alamat tokonya', async () => {
+    await as(OWNER_A, `update profiles set store_name = 'Toko Baru', address = 'Jl. X' where id = '${OWNER_A}'`);
+    expect(await as(OWNER_A, 'select store_name from profiles')).toEqual([{ store_name: 'Toko Baru' }]);
+  });
+});
+
+describe('akun kasir', () => {
+  it('bergabung lewat undangan, lalu bisa membaca produk tetapi tidak mengubahnya', async () => {
+    await joinAsCashier();
+    expect(await as(CASHIER, 'select * from products')).toHaveLength(2);
+    expect(await as(CASHIER, `select store_name from profiles where id = '${OWNER_A}'`)).toHaveLength(1);
+    expect(await as(CASHIER, `update products set price = 1 returning id`)).toHaveLength(0);
+  });
+
+  it('undangan hanya berlaku sekali dan tidak bisa dibuat kasir', async () => {
+    await joinAsCashier();
+    expect(await as(OWNER_A, 'select * from cashier_invites')).toHaveLength(0);
+    await expect(as(CASHIER, 'select create_cashier_invite()')).rejects.toThrow(/Hanya pemilik/);
+  });
+
+  it('menolak undangan kedaluwarsa', async () => {
+    const [{ code }] = await as<{ code: string }>(OWNER_A, 'select code from create_cashier_invite()');
+    await db.exec(`update cashier_invites set expires_at = now() - interval '1 minute'`);
+    await expect(as(CASHIER, 'select join_store($1, $2)', [code, 'Sari'])).rejects.toThrow(/kedaluwarsa/);
+  });
+
+  it('transaksi kasir tercatat atas namanya, dan kasir tidak bisa membatalkannya', async () => {
+    await joinAsCashier();
+    expect(await sync(CASHIER, payload({ cashier_id: OWNER_B }))).toBe('synced');
+    expect(await as(OWNER_A, 'select cashier_id, cashier_name from transactions')).toEqual([
+      { cashier_id: CASHIER, cashier_name: 'Sari' },
+    ]);
+    expect(await as(CASHIER, `select void_transaction('${TX}') as ok`)).toEqual([{ ok: false }]);
+  });
+
+  it('hanya pemiliknya yang bisa menghapus kasir, dan aksesnya langsung hilang', async () => {
+    await joinAsCashier();
+    expect(await as(OWNER_B, `select remove_cashier('${CASHIER}') as ok`)).toEqual([{ ok: false }]);
+    expect(await as(OWNER_A, `select remove_cashier('${CASHIER}') as ok`)).toEqual([{ ok: true }]);
+    expect(await as(CASHIER, 'select * from products')).toHaveLength(0);
+    await expect(sync(CASHIER, payload())).rejects.toThrow(/tidak berhak/);
+  });
+});
+
+describe('sync_transaction dan void_transaction', () => {
+  it('pengiriman ulang tidak memotong stok dua kali', async () => {
+    expect(await sync(OWNER_A, payload())).toBe('synced');
+    expect(await sync(OWNER_A, payload())).toBe('synced');
+    expect(await stock()).toBe(8);
+  });
+
+  it('melewati produk yang sudah dipotong aplikasi versi lama', async () => {
+    await sync(OWNER_A, payload(), [PRODUCT]);
+    expect(await stock()).toBe(10);
+  });
+
+  it('menandai needs_review saat stok kurang, dan pembatalan hanya mengembalikan yang terpotong', async () => {
+    const items = [
+      { product_id: PRODUCT, name: 'Kopi', price: 5_000, qty: 2 },
+      { product_id: PRODUCT_2, name: 'Teh', price: 3_000, qty: 5 },
+    ];
+    expect(await sync(OWNER_A, payload({ items }))).toBe('needs_review');
+    expect([await stock(), await stock(PRODUCT_2)]).toEqual([8, 1]);
+
+    expect(await as(OWNER_A, `select void_transaction('${TX}') as ok`)).toEqual([{ ok: true }]);
+    expect(await as(OWNER_A, `select void_transaction('${TX}') as ok`)).toEqual([{ ok: false }]);
+    expect([await stock(), await stock(PRODUCT_2)]).toEqual([10, 1]);
+  });
+
+  it('transaksi versi lama (stock_deducted null) mengembalikan semua stok saat dibatalkan', async () => {
+    await as(
+      OWNER_A,
+      `insert into transactions (id, user_id, total_amount, items, client_created_at)
+       values ('${TX}', '${OWNER_A}', 10000, '[{"product_id":"${PRODUCT}","name":"Kopi","price":5000,"qty":2}]', now())`
+    );
+    await as(OWNER_A, `select void_transaction('${TX}')`);
+    expect(await stock()).toBe(12);
+  });
+
+  it.each([[[]], [[{ product_id: PRODUCT, name: 'Kopi', price: 5_000, qty: -1 }]], ['bukan array']])(
+    'menolak isi transaksi yang tidak valid: %j',
+    async (items) => {
+      await expect(sync(OWNER_A, payload({ items }))).rejects.toThrow(/tidak valid/);
+    }
+  );
+
+  it('anon tidak bisa memanggil fungsi apa pun', async () => {
+    await db.exec('savepoint s; set local role anon');
+    await expect(db.query(`select void_transaction('${TX}')`)).rejects.toThrow(/permission denied/);
+    await db.exec('rollback to savepoint s');
+  });
+});

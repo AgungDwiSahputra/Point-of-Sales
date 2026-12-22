@@ -32,8 +32,8 @@ export default defineConfig({
         name: 'Sahma.id — POS System',
         short_name: 'Sahma.id',
         description: 'Sistem POS offline-first untuk toko kecil',
-        theme_color: '#1874dd',
-        background_color: '#f8fafc',
+        theme_color: '#16795a',
+        background_color: '#f4f6f8',
         display: 'standalone',
         start_url: `${base}/`,
         scope: `${base}/`,
@@ -50,19 +50,8 @@ export default defineConfig({
         // (tanpa trailing slash), karena createHandlerBoundToURL butuh exact match di precache manifest -
         // bukan harus cocok dengan URL request masuk (NavigationRoute menangani semua navigasi dalam scope).
         navigateFallback: base,
-        runtimeCaching: [
-          {
-            // stale-while-revalidate untuk GET ke REST API Supabase (F04)
-            urlPattern: ({ url, request }) =>
-              request.method === 'GET' && url.hostname.endsWith('.supabase.co') && url.pathname.startsWith('/rest/'),
-            handler: 'StaleWhileRevalidate',
-            options: {
-              cacheName: 'supabase-api-get',
-              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-        ],
+        // Respons Supabase sengaja tidak di-cache di sini: data offline sudah ada di Dexie, dan salinan
+        // kedua membuat riwayat/stok lama muncul setelah data berubah.
       },
       devOptions: {
         enabled: true, // supaya bisa diuji di `astro dev`, bukan cuma build produksi

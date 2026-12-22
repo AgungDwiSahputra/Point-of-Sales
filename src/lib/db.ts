@@ -30,13 +30,14 @@ export interface LocalTransaction {
   discount_amount: number; // rupiah bulat (integer) - dicatat terpisah supaya bisa ditampilkan lagi di struk
   shipping_amount: number; // rupiah bulat (integer) - ongkir
   payment_method: PaymentMethod;
+  cash_received?: number; // uang tunai yang diterima; kosong untuk QRIS atau uang pas yang tidak diisi
   items: TransactionItem[];
-  sync_status: TransactionSyncStatus; // 'pending' & 'sync_error' hanya ada lokal; ke Supabase hanya kirim 'synced'/'needs_review'
+  sync_status: TransactionSyncStatus; // 'pending' & 'sync_error' hanya ada lokal; status akhirnya ditentukan server
   client_created_at: string;
   created_at?: string;
   sync_attempts: number;
   sync_error_message?: string;
-  synced_item_ids: string[]; // product_id yang decrement_stock-nya sudah sukses; mencegah stok dikurangi dobel saat retry
+  synced_item_ids: string[]; // diisi aplikasi versi lama: produk yang stoknya sudah dipotong di server sebelum transaksinya terkirim
 }
 
 export interface CartItem {

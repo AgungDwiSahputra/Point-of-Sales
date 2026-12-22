@@ -28,11 +28,13 @@ jobs:
           node-version: '22'
           cache: npm
 
-      # --legacy-peer-deps wajib: @vite-pwa/astro belum menyatakan dukungan resmi utk Astro 7 di peer deps-nya.
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
-      # Gate sebelum deploy - ganti/tambah "npm test" di sini begitu test suite (Vitest/pgTAP/Playwright) ada.
+      # Gate sebelum deploy: build tidak jalan kalau tes atau type check gagal.
+      - name: Unit test
+        run: npm test
+
       - name: Type check
         run: npm run check
 
