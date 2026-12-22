@@ -8,6 +8,9 @@ export interface LocalProduct {
   sku?: string;
   stock: number;
   is_active: boolean;
+  image_url?: string;
+  description?: string;
+  show_in_catalog?: boolean;
   updated_at: string;
 }
 

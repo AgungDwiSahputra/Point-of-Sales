@@ -50,6 +50,7 @@ export default defineConfig({
         // (tanpa trailing slash), karena createHandlerBoundToURL butuh exact match di precache manifest -
         // bukan harus cocok dengan URL request masuk (NavigationRoute menangani semua navigasi dalam scope).
         navigateFallback: base,
+        navigateFallbackDenylist: [new RegExp(`^${base}/toko(?:/|$)`)],
         // Respons Supabase sengaja tidak di-cache di sini: data offline sudah ada di Dexie, dan salinan
         // kedua membuat riwayat/stok lama muncul setelah data berubah.
       },

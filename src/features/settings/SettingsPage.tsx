@@ -12,6 +12,7 @@ import { clearCart, lastTransaction } from '@/features/cart/cartStore';
 import { connectPrinter, isBluetoothPrintingSupported, printerConnected } from '@/features/printer/printer';
 import PrinterStatus from '@/features/printer/PrinterStatus';
 import CashierSection from './CashierSection';
+import CatalogSection from './CatalogSection';
 
 export default function SettingsPage({ profile }: { profile: Profile }) {
   return (
@@ -19,6 +20,12 @@ export default function SettingsPage({ profile }: { profile: Profile }) {
       {profile.role === 'owner' && (
         <>
           <StoreSection profile={profile} />
+          <Section
+            title="Katalog online"
+            description="Bagikan satu link toko ke grup WhatsApp supaya warga bisa melihat menu dan langsung memesan."
+          >
+            <CatalogSection profile={profile} />
+          </Section>
           <Section title="Kasir" description="Kasir bisa berjualan, tetapi tidak bisa mengubah produk atau melihat laporan.">
             <CashierSection ownerId={profile.id} />
           </Section>

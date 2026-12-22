@@ -184,3 +184,45 @@ export function DownloadIcon({ class: className }: IconProps) {
     </svg>
   );
 }
+
+export function ImageIcon({ class: className }: IconProps) {
+  return (
+    <svg {...base} class={className}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="M21 15l-5-5L5 20" />
+    </svg>
+  );
+}
+
+export function CopyIcon({ class: className }: IconProps) {
+  return (
+    <svg {...base} class={className}>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+}
+
+export function ExternalLinkIcon({ class: className }: IconProps) {
+  return (
+    <svg {...base} class={className}>
+      <path d="M14 4h6v6" />
+      <line x1="10" y1="14" x2="20" y2="4" />
+      <path d="M18 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />
+    </svg>
+  );
+}
+
+export function QrCodeIcon({ class: className }: IconProps) {
+  return (
+    <svg {...base} class={className}>
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <path d="M14 14h3v3h-3z" />
+      <path d="M17 20h4v-3" />
+      <path d="M21 14h-1" />
+    </svg>
+  );
+}

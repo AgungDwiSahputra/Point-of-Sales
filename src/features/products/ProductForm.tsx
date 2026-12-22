@@ -1,9 +1,12 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
+import { ImageIcon } from '@/components/icons';
 import Alert from '@/components/ui/Alert';
 import Button from '@/components/ui/Button';
 import MoneyInput from '@/components/ui/MoneyInput';
-import TextField from '@/components/ui/TextField';
+import Switch from '@/components/ui/Switch';
+import TextField, { inputClass } from '@/components/ui/TextField';
 import type { LocalProduct } from '@/lib/db';
+import { uploadProductImage } from './productImage';
 import { createProduct, updateProduct } from './productManagement';
 
 interface ProductFormProps {
@@ -17,15 +20,43 @@ export default function ProductForm({ storeId, product, onDone }: ProductFormPro
   const [price, setPrice] = useState<number | null>(product?.price ?? null);
   const [stock, setStock] = useState(product ? String(product.stock) : '');
   const [sku, setSku] = useState(product?.sku ?? '');
+  const [description, setDescription] = useState(product?.description ?? '');
+  const [imageUrl, setImageUrl] = useState<string | null>(product?.image_url ?? null);
+  const [showInCatalog, setShowInCatalog] = useState(product?.show_in_catalog ?? true);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileChange = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    setError(null);
+    setUploading(true);
+    const result = await uploadProductImage(storeId, file);
+    setUploading(false);
+
+    if (result.ok) setImageUrl(result.url);
+    else setError(result.error);
+  };
 
   const submit = async (e: Event) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
 
-    const input = { name: name.trim(), price: price ?? 0, stock: Number(stock), sku: sku.trim() };
+    const input = {
+      name: name.trim(),
+      price: price ?? 0,
+      stock: Number(stock),
+      sku: sku.trim(),
+      description: description.trim(),
+      image_url: imageUrl,
+      show_in_catalog: showInCatalog,
+    };
     const result = product ? await updateProduct(product, input) : await createProduct(storeId, input);
 
     setSubmitting(false);
@@ -65,12 +96,69 @@ export default function ProductForm({ storeId, product, onDone }: ProductFormPro
         onValue={setSku}
         placeholder="mis. KSG-001"
       />
+
+      <div class="col-span-2 flex flex-col gap-1.5">
+        <span class="text-xs font-medium text-tag-gray-fg">Foto produk (opsional)</span>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          class="sr-only"
+          onChange={handleFileChange}
+        />
+        <div class="flex items-center gap-3 rounded-xl border border-line bg-surface-alt p-3">
+          {imageUrl ? (
+            <img src={imageUrl} alt={name || 'Foto produk'} class="size-16 shrink-0 rounded-xl object-cover" />
+          ) : (
+            <div class="grid size-16 shrink-0 place-items-center rounded-xl bg-tag-gray-bg text-ink-subtle">
+              <ImageIcon class="size-6" />
+            </div>
+          )}
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? 'Mengunggah...' : imageUrl ? 'Ganti Foto' : 'Pilih Foto'}
+            </Button>
+            {imageUrl && (
+              <Button variant="ghost" size="sm" disabled={uploading} onClick={() => setImageUrl(null)}>
+                Hapus
+              </Button>
+            )}
+            <p class="w-full text-xs text-ink-muted">Otomatis diperkecil supaya cepat dibuka warga.</p>
+          </div>
+        </div>
+      </div>
+
+      <label class="col-span-2 flex flex-col gap-1.5">
+        <span class="text-xs font-medium text-tag-gray-fg">Deskripsi katalog (opsional)</span>
+        <textarea
+          rows={2}
+          maxLength={240}
+          value={description}
+          onInput={(e) => setDescription(e.currentTarget.value)}
+          placeholder="mis. Isi 2 potong, sudah termasuk sambal"
+          class={`${inputClass} resize-none`}
+        />
+      </label>
+
+      <div class="col-span-2 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-alt px-3.5 py-2">
+        <div class="min-w-0">
+          <p class="text-sm font-medium text-ink">Tampilkan di katalog online</p>
+          <p class="text-xs text-ink-muted">Hanya muncul jika katalog toko aktif dan produk dijual.</p>
+        </div>
+        <Switch label="Tampilkan di katalog online" checked={showInCatalog} onChange={setShowInCatalog} />
+      </div>
+
       {error && (
         <Alert tone="error" class="col-span-2">
           {error}
         </Alert>
       )}
-      <Button type="submit" size="lg" disabled={submitting} class="col-span-2">
+      <Button type="submit" size="lg" disabled={submitting || uploading} class="col-span-2">
         {submitting ? 'Menyimpan...' : 'Simpan'}
       </Button>
     </form>

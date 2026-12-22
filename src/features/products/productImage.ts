@@ -1,0 +1,77 @@
+import { describeError } from '@/lib/errors';
+import { supabase } from '@/lib/supabase';
+
+const BUCKET = 'product-images';
+const MAX_EDGE = 800;
+const QUALITY = 0.82;
+const MAX_INPUT_BYTES = 10 * 1024 * 1024; // 10 MB sebelum dikompres
+
+export type UploadImageResult = { ok: true; url: string } | { ok: false; error: string };
+
+function loadImage(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('File gambar tidak bisa dibaca.'));
+    };
+    img.src = url;
+  });
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), mime, quality));
+}
+
+async function compressImage(file: File): Promise<{ blob: Blob; ext: string; mime: string }> {
+  const img = await loadImage(file);
+  const scale = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const width = Math.max(1, Math.round(img.naturalWidth * scale));
+  const height = Math.max(1, Math.round(img.naturalHeight * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Browser tidak mendukung kompresi gambar.');
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const webp = await canvasToBlob(canvas, 'image/webp', QUALITY);
+  if (webp && webp.type === 'image/webp') {
+    return { blob: webp, ext: 'webp', mime: 'image/webp' };
+  }
+
+  const jpeg = await canvasToBlob(canvas, 'image/jpeg', QUALITY);
+  if (!jpeg) throw new Error('Gagal mengompres gambar.');
+  return { blob: jpeg, ext: 'jpg', mime: 'image/jpeg' };
+}
+
+export async function uploadProductImage(storeId: string, file: File): Promise<UploadImageResult> {
+  if (!file.type.startsWith('image/')) {
+    return { ok: false, error: 'Pilih file gambar (JPG, PNG, atau WebP).' };
+  }
+  if (file.size > MAX_INPUT_BYTES) {
+    return { ok: false, error: 'Ukuran file terlalu besar (maksimal 10 MB).' };
+  }
+
+  try {
+    const { blob, ext, mime } = await compressImage(file);
+    const path = `${storeId}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await supabase.storage.from(BUCKET).upload(path, blob, {
+      contentType: mime,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+    if (error) return { ok: false, error: describeError(error, 'Gagal mengunggah foto produk.') };
+
+    const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
+    return { ok: true, url: data.publicUrl };
+  } catch (error) {
+    return { ok: false, error: describeError(error, 'Gagal memproses foto produk.') };
+  }
+}

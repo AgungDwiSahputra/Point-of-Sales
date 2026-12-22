@@ -7,15 +7,28 @@ export interface ProductInput {
   price: number;
   sku: string;
   stock: number;
+  description?: string;
+  image_url?: string | null;
+  show_in_catalog?: boolean;
 }
 
-interface ProductRow extends Omit<LocalProduct, 'price' | 'sku'> {
+interface ProductRow extends Omit<LocalProduct, 'price' | 'sku' | 'image_url' | 'description' | 'show_in_catalog'> {
   price: number | string;
   sku: string | null;
+  image_url: string | null;
+  description: string | null;
+  show_in_catalog: boolean | null;
 }
 
 function toLocalProduct(row: ProductRow): LocalProduct {
-  return { ...row, sku: row.sku ?? undefined, price: Math.round(Number(row.price)) };
+  return {
+    ...row,
+    sku: row.sku ?? undefined,
+    image_url: row.image_url ?? undefined,
+    description: row.description ?? undefined,
+    show_in_catalog: row.show_in_catalog ?? true,
+    price: Math.round(Number(row.price)),
+  };
 }
 
 // Hanya baris yang berubah yang disimpan ke cache lokal, dari respons yang sama - tanpa memuat ulang katalog.
@@ -32,7 +45,16 @@ export function createProduct(userId: string, input: ProductInput): Promise<Acti
   return saveRow(
     supabase
       .from('products')
-      .insert({ ...input, user_id: userId, sku: input.sku || null })
+      .insert({
+        name: input.name,
+        price: input.price,
+        stock: input.stock,
+        user_id: userId,
+        sku: input.sku || null,
+        description: input.description?.trim() || null,
+        image_url: input.image_url || null,
+        show_in_catalog: input.show_in_catalog ?? true,
+      })
       .select()
       .single()
   );
@@ -41,8 +63,15 @@ export function createProduct(userId: string, input: ProductInput): Promise<Acti
 // Stok hanya dikirim kalau memang diubah: mengirim angka lama akan menghapus penjualan yang terjadi
 // di perangkat lain selama formulir terbuka.
 export function updateProduct(product: LocalProduct, input: ProductInput): Promise<ActionResult> {
-  const { stock, ...rest } = input;
-  const patch = { ...rest, sku: input.sku || null, ...(stock !== product.stock && { stock }) };
+  const patch = {
+    name: input.name,
+    price: input.price,
+    sku: input.sku || null,
+    description: input.description?.trim() || null,
+    image_url: input.image_url ?? null,
+    show_in_catalog: input.show_in_catalog ?? true,
+    ...(input.stock !== product.stock && { stock: input.stock }),
+  };
   return saveRow(supabase.from('products').update(patch).eq('id', product.id).select().single());
 }
 

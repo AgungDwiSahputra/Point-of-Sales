@@ -86,11 +86,22 @@ export default function ProductsPage({ storeId }: { storeId: string }) {
                   onClick={() => setEditing(product)}
                   class="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-2xl p-4 text-left transition hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/25"
                 >
-                  <span class="min-w-0">
-                    <span class="block text-sm font-medium">{product.name}</span>
-                    <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
-                      {product.sku && <span>{product.sku}</span>}
-                      <StockBadge stock={product.stock} />
+                  <span class="flex min-w-0 items-center gap-3">
+                    {product.image_url && (
+                      <img
+                        src={product.image_url}
+                        alt=""
+                        loading="lazy"
+                        class="size-11 shrink-0 rounded-xl object-cover"
+                      />
+                    )}
+                    <span class="min-w-0">
+                      <span class="block truncate text-sm font-medium">{product.name}</span>
+                      <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
+                        {product.sku && <span>{product.sku}</span>}
+                        <StockBadge stock={product.stock} />
+                        {product.show_in_catalog === false && <Badge tone="neutral">Tidak di katalog</Badge>}
+                      </span>
                     </span>
                   </span>
                   <span class="shrink-0 text-sm font-semibold tabular-nums">{formatRupiah(product.price)}</span>

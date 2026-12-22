@@ -202,9 +202,91 @@ describe('sync_transaction dan void_transaction', () => {
     }
   );
 
-  it('anon tidak bisa memanggil fungsi apa pun', async () => {
+  it('anon tidak bisa memanggil fungsi privat', async () => {
     await db.exec('savepoint s; set local role anon');
     await expect(db.query(`select void_transaction('${TX}')`)).rejects.toThrow(/permission denied/);
     await db.exec('rollback to savepoint s');
+  });
+});
+
+async function asAnon<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  await db.exec('savepoint anon_call; set local role anon;');
+  try {
+    return (await db.query<T>(sql, params)).rows;
+  } catch (error) {
+    await db.exec('rollback to savepoint anon_call');
+    throw error;
+  } finally {
+    await db.exec('reset role');
+  }
+}
+
+describe('katalog publik', () => {
+  it('anon tidak bisa membaca tabel profiles, products, atau transactions secara langsung', async () => {
+    expect(await asAnon('select * from profiles')).toHaveLength(0);
+    expect(await asAnon('select * from products')).toHaveLength(0);
+    expect(await asAnon('select * from transactions')).toHaveLength(0);
+  });
+
+  it('mengembalikan null jika katalog nonaktif atau slug tidak ditemukan', async () => {
+    await as(
+      OWNER_A,
+      `update profiles set slug = 'toko-a', whatsapp = '628123456789', catalog_enabled = false where id = '${OWNER_A}'`
+    );
+    expect(await asAnon(`select get_public_catalog('toko-a') as data`)).toEqual([{ data: null }]);
+    expect(await asAnon(`select get_public_catalog('tidak-ada') as data`)).toEqual([{ data: null }]);
+  });
+
+  it('hanya mengembalikan data publik yang aman dan menyembunyikan produk nonaktif/disembunyikan', async () => {
+    await as(
+      OWNER_A,
+      `update profiles set slug = 'dapur-a', whatsapp = '628123456789', catalog_enabled = true, catalog_note = 'Buka 07.00' where id = '${OWNER_A}'`
+    );
+    await as(
+      OWNER_A,
+      `insert into products (user_id, name, price, stock, is_active, show_in_catalog, description) values
+        ('${OWNER_A}', 'Air Mineral', 4000, 0, true, true, 'Dingin'),
+        ('${OWNER_A}', 'Rahasia', 9000, 10, true, false, null),
+        ('${OWNER_A}', 'Nonaktif', 8000, 10, false, true, null)`
+    );
+
+    const [{ data }] = await asAnon<{
+      data: {
+        store: Record<string, unknown>;
+        products: Array<Record<string, unknown>>;
+      };
+    }>(`select get_public_catalog('DAPUR-A') as data`);
+
+    expect(data.store).toEqual({
+      name: 'Toko A',
+      address: null,
+      slug: 'dapur-a',
+      whatsapp: '628123456789',
+      note: 'Buka 07.00',
+    });
+    expect(data.store).not.toHaveProperty('id');
+
+    // Urutan: stok ada (abjad: Kopi, Teh), lalu stok habis (Air Mineral)
+    expect(data.products.map((p) => [p.name, p.stock_status])).toEqual([
+      ['Kopi', 'available'],
+      ['Teh', 'low'],
+      ['Air Mineral', 'out'],
+    ]);
+    for (const p of data.products) {
+      expect(p).not.toHaveProperty('user_id');
+      expect(p).not.toHaveProperty('stock');
+      expect(p).not.toHaveProperty('sku');
+    }
+  });
+
+  it('menolak slug tidak valid dan slug duplikat', async () => {
+    await expect(
+      as(OWNER_A, `update profiles set slug = 'Toko A!' where id = '${OWNER_A}'`)
+    ).rejects.toThrow();
+
+    await as(OWNER_A, `update profiles set slug = 'toko-unik' where id = '${OWNER_A}'`);
+    await expect(
+      as(OWNER_B, `update profiles set slug = 'toko-unik' where id = '${OWNER_B}'`)
+    ).rejects.toThrow(/unique|duplicate/);
   });
 });

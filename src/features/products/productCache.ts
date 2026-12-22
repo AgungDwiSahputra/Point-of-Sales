@@ -23,12 +23,19 @@ export async function refreshCatalog(storeId: string): Promise<string | null> {
 
   const { data, error } = await supabase
     .from('products')
-    .select('id, user_id, name, price, sku, stock, is_active, updated_at')
+    .select('id, user_id, name, price, sku, stock, is_active, image_url, description, show_in_catalog, updated_at')
     .eq('user_id', storeId);
   if (error) return describeError(error);
 
   // Postgres numeric bisa datang sebagai string lewat PostgREST - paksa ke rupiah bulat.
-  const products: LocalProduct[] = data.map((p) => ({ ...p, price: Math.round(Number(p.price)) }));
+  const products: LocalProduct[] = data.map((p) => ({
+    ...p,
+    sku: p.sku ?? undefined,
+    image_url: p.image_url ?? undefined,
+    description: p.description ?? undefined,
+    show_in_catalog: p.show_in_catalog ?? true,
+    price: Math.round(Number(p.price)),
+  }));
 
   await db.transaction('rw', db.products, db.transactions, async () => {
     const unsynced = await db.transactions

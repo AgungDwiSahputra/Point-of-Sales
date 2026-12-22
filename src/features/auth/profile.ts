@@ -8,6 +8,10 @@ export interface Profile {
   role: 'owner' | 'cashier';
   owner_id: string | null;
   display_name: string | null;
+  slug: string | null;
+  whatsapp: string | null;
+  catalog_enabled: boolean;
+  catalog_note: string | null;
 }
 
 type ProfileState =
@@ -23,7 +27,15 @@ const CACHE_KEY = 'sahma-pos-profile';
 function readCache(userId: string): Profile | null {
   try {
     const cached: Profile | null = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null');
-    return cached?.id === userId ? cached : null;
+    return cached?.id === userId
+      ? {
+          ...cached,
+          slug: cached.slug ?? null,
+          whatsapp: cached.whatsapp ?? null,
+          catalog_enabled: cached.catalog_enabled ?? false,
+          catalog_note: cached.catalog_note ?? null,
+        }
+      : null;
   } catch {
     return null;
   }
@@ -34,7 +46,14 @@ async function fetchProfile(userId: string): Promise<Profile | null> {
   if (error) throw error;
   if (!data) return null;
 
-  const profile: Profile = { ...data, display_name: data.display_name ?? null };
+  const profile: Profile = {
+    ...data,
+    display_name: data.display_name ?? null,
+    slug: data.slug ?? null,
+    whatsapp: data.whatsapp ?? null,
+    catalog_enabled: Boolean(data.catalog_enabled),
+    catalog_note: data.catalog_note ?? null,
+  };
   if (profile.role !== 'cashier' || !profile.owner_id) return profile;
 
   // Struk kasir memakai nama & alamat toko terbaru milik pemilik.
@@ -86,6 +105,32 @@ export async function updateProfile(userId: string, input: { store_name: string;
     .update({ store_name: input.store_name, address: input.address || null })
     .eq('id', userId);
   if (error) throw error;
+  await loadProfile(userId);
+}
+
+export interface CatalogSettingsInput {
+  slug: string | null;
+  whatsapp: string | null;
+  catalog_enabled: boolean;
+  catalog_note: string | null;
+}
+
+export async function updateCatalogSettings(userId: string, input: CatalogSettingsInput): Promise<void> {
+  const { error } = await supabase
+    .from('profiles')
+    .update({
+      slug: input.slug,
+      whatsapp: input.whatsapp,
+      catalog_enabled: input.catalog_enabled,
+      catalog_note: input.catalog_note,
+    })
+    .eq('id', userId);
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error('Link toko ini sudah dipakai toko lain. Coba nama lain.');
+    }
+    throw error;
+  }
   await loadProfile(userId);
 }
 
