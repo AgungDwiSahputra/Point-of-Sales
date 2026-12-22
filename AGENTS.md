@@ -20,3 +20,8 @@ Consult these guides before working on related tasks:
 - [Adding or managing content](https://docs.astro.build/en/guides/content-collections/)
 - [Adding styles or using Tailwind](https://docs.astro.build/en/guides/styling/)
 - [Supporting multiple languages](https://docs.astro.build/en/guides/internationalization/)
+
+## Communication
+
+- SELALU jawab singkat, padat, dan jelas.
+- SELALU kabari tahapan yang sedang berlangsung, supaya pekerjaan tetap terarah, tidak melebar, dan jelas apa yang sedang dikerjakan.
