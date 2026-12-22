@@ -240,7 +240,15 @@ describe('katalog publik', () => {
   it('hanya mengembalikan data publik yang aman dan menyembunyikan produk nonaktif/disembunyikan', async () => {
     await as(
       OWNER_A,
-      `update profiles set slug = 'dapur-a', whatsapp = '628123456789', catalog_enabled = true, catalog_note = 'Buka 07.00' where id = '${OWNER_A}'`
+      `update profiles
+       set slug = 'dapur-a',
+           whatsapp = '628123456789',
+           catalog_enabled = true,
+           catalog_note = 'Buka 07.00',
+           catalog_payment_methods = array['cash', 'qris', 'transfer'],
+           catalog_qris_url = 'https://contoh/qris.png',
+           catalog_transfer_info = 'BCA 1234567890 a.n. Toko A'
+       where id = '${OWNER_A}'`
     );
     await as(
       OWNER_A,
@@ -263,6 +271,9 @@ describe('katalog publik', () => {
       slug: 'dapur-a',
       whatsapp: '628123456789',
       note: 'Buka 07.00',
+      payment_methods: ['cash', 'qris', 'transfer'],
+      qris_url: 'https://contoh/qris.png',
+      transfer_info: 'BCA 1234567890 a.n. Toko A',
     });
     expect(data.store).not.toHaveProperty('id');
 
@@ -279,9 +290,13 @@ describe('katalog publik', () => {
     }
   });
 
-  it('menolak slug tidak valid dan slug duplikat', async () => {
+  it('menolak slug tidak valid, slug duplikat, dan metode pembayaran tidak dikenal', async () => {
     await expect(
       as(OWNER_A, `update profiles set slug = 'Toko A!' where id = '${OWNER_A}'`)
+    ).rejects.toThrow();
+
+    await expect(
+      as(OWNER_A, `update profiles set catalog_payment_methods = array['crypto'] where id = '${OWNER_A}'`)
     ).rejects.toThrow();
 
     await as(OWNER_A, `update profiles set slug = 'toko-unik' where id = '${OWNER_A}'`);

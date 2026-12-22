@@ -28,9 +28,13 @@ function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number):
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), mime, quality));
 }
 
-async function compressImage(file: File): Promise<{ blob: Blob; ext: string; mime: string }> {
+async function compressImage(
+  file: File,
+  maxEdge: number,
+  quality: number
+): Promise<{ blob: Blob; ext: string; mime: string }> {
   const img = await loadImage(file);
-  const scale = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
   const width = Math.max(1, Math.round(img.naturalWidth * scale));
   const height = Math.max(1, Math.round(img.naturalHeight * scale));
 
@@ -41,17 +45,21 @@ async function compressImage(file: File): Promise<{ blob: Blob; ext: string; mim
   if (!ctx) throw new Error('Browser tidak mendukung kompresi gambar.');
   ctx.drawImage(img, 0, 0, width, height);
 
-  const webp = await canvasToBlob(canvas, 'image/webp', QUALITY);
+  const webp = await canvasToBlob(canvas, 'image/webp', quality);
   if (webp && webp.type === 'image/webp') {
     return { blob: webp, ext: 'webp', mime: 'image/webp' };
   }
 
-  const jpeg = await canvasToBlob(canvas, 'image/jpeg', QUALITY);
+  const jpeg = await canvasToBlob(canvas, 'image/jpeg', quality);
   if (!jpeg) throw new Error('Gagal mengompres gambar.');
   return { blob: jpeg, ext: 'jpg', mime: 'image/jpeg' };
 }
 
-export async function uploadProductImage(storeId: string, file: File): Promise<UploadImageResult> {
+async function uploadStoreImage(
+  storeId: string,
+  file: File,
+  options: { prefix?: string; maxEdge: number; quality: number; errorLabel: string }
+): Promise<UploadImageResult> {
   if (!file.type.startsWith('image/')) {
     return { ok: false, error: 'Pilih file gambar (JPG, PNG, atau WebP).' };
   }
@@ -60,18 +68,36 @@ export async function uploadProductImage(storeId: string, file: File): Promise<U
   }
 
   try {
-    const { blob, ext, mime } = await compressImage(file);
-    const path = `${storeId}/${crypto.randomUUID()}.${ext}`;
+    const { blob, ext, mime } = await compressImage(file, options.maxEdge, options.quality);
+    const path = `${storeId}/${options.prefix ?? ''}${crypto.randomUUID()}.${ext}`;
     const { error } = await supabase.storage.from(BUCKET).upload(path, blob, {
       contentType: mime,
       cacheControl: '31536000',
       upsert: false,
     });
-    if (error) return { ok: false, error: describeError(error, 'Gagal mengunggah foto produk.') };
+    if (error) return { ok: false, error: describeError(error, options.errorLabel) };
 
     const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
     return { ok: true, url: data.publicUrl };
   } catch (error) {
-    return { ok: false, error: describeError(error, 'Gagal memproses foto produk.') };
+    return { ok: false, error: describeError(error, options.errorLabel) };
   }
+}
+
+export function uploadProductImage(storeId: string, file: File): Promise<UploadImageResult> {
+  return uploadStoreImage(storeId, file, {
+    maxEdge: MAX_EDGE,
+    quality: QUALITY,
+    errorLabel: 'Gagal mengunggah foto produk.',
+  });
+}
+
+// Resolusi lebih tinggi supaya kode QRIS tetap tajam saat dipindai pembeli.
+export function uploadQrisImage(storeId: string, file: File): Promise<UploadImageResult> {
+  return uploadStoreImage(storeId, file, {
+    prefix: 'qris-',
+    maxEdge: 1200,
+    quality: 0.92,
+    errorLabel: 'Gagal mengunggah gambar QRIS.',
+  });
 }

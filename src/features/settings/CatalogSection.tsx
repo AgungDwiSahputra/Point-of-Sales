@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { BrandLogo } from '@/components/BrandLogo';
-import { CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, QrCodeIcon } from '@/components/icons';
+import { CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, ImageIcon, QrCodeIcon } from '@/components/icons';
 import Alert from '@/components/ui/Alert';
 import Button from '@/components/ui/Button';
 import Sheet from '@/components/ui/Sheet';
@@ -10,11 +10,14 @@ import { updateCatalogSettings, type Profile } from '@/features/auth/profile';
 import {
   buildCatalogUrl,
   buildPromoMessage,
+  CATALOG_PAYMENT_OPTIONS,
   isValidSlug,
   isValidWhatsapp,
   normalizeSlug,
   normalizeWhatsapp,
+  type CatalogPaymentMethod,
 } from '@/features/catalog/catalogUtils';
+import { uploadQrisImage } from '@/features/products/productImage';
 import { describeError } from '@/lib/errors';
 
 export default function CatalogSection({ profile }: { profile: Profile }) {
@@ -22,15 +25,45 @@ export default function CatalogSection({ profile }: { profile: Profile }) {
   const [slug, setSlug] = useState(profile.slug ?? normalizeSlug(profile.store_name));
   const [whatsapp, setWhatsapp] = useState(profile.whatsapp ?? '');
   const [note, setNote] = useState(profile.catalog_note ?? '');
+  const [paymentMethods, setPaymentMethods] = useState<CatalogPaymentMethod[]>(
+    profile.catalog_payment_methods.length > 0 ? profile.catalog_payment_methods : ['cash']
+  );
+  const [qrisUrl, setQrisUrl] = useState<string | null>(profile.catalog_qris_url);
+  const [transferInfo, setTransferInfo] = useState(profile.catalog_transfer_info ?? '');
+  const [uploadingQris, setUploadingQris] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<'link' | 'promo' | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
+  const qrisInputRef = useRef<HTMLInputElement>(null);
 
   const normalizedSlug = normalizeSlug(slug);
   const normalizedWa = normalizeWhatsapp(whatsapp);
   const savedCatalogUrl = profile.catalog_enabled && profile.slug ? buildCatalogUrl(profile.slug) : null;
+  const hasQris = paymentMethods.includes('qris');
+  const hasTransfer = paymentMethods.includes('transfer');
+
+  const toggleMethod = (method: CatalogPaymentMethod) => {
+    setPaymentMethods((prev) =>
+      prev.includes(method) ? prev.filter((item) => item !== method) : [...prev, method]
+    );
+  };
+
+  const handleQrisUpload = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    setError(null);
+    setUploadingQris(true);
+    const result = await uploadQrisImage(profile.id, file);
+    setUploadingQris(false);
+
+    if (result.ok) setQrisUrl(result.url);
+    else setError(result.error);
+  };
 
   const submit = async (e: Event) => {
     e.preventDefault();
@@ -61,6 +94,9 @@ export default function CatalogSection({ profile }: { profile: Profile }) {
         whatsapp: normalizedWa || null,
         catalog_enabled: enabled,
         catalog_note: note.trim() || null,
+        catalog_payment_methods: paymentMethods,
+        catalog_qris_url: qrisUrl,
+        catalog_transfer_info: transferInfo.trim() || null,
       });
       setSlug(normalizedSlug);
       setWhatsapp(normalizedWa);
@@ -130,10 +166,87 @@ export default function CatalogSection({ profile }: { profile: Profile }) {
           />
         </label>
 
+        <div class="flex flex-col gap-2">
+          <span class="text-xs font-medium text-tag-gray-fg">Metode pembayaran yang diterima</span>
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Metode pembayaran yang diterima">
+            {CATALOG_PAYMENT_OPTIONS.map((option) => {
+              const active = paymentMethods.includes(option.key);
+              return (
+                <button
+                  key={option.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleMethod(option.key)}
+                  class={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/25 ${
+                    active
+                      ? 'border-brand bg-accent-tint text-brand'
+                      : 'border-line bg-surface text-tag-gray-fg hover:bg-surface-alt'
+                  }`}
+                >
+                  {active && <CheckIcon class="size-4" />}
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {hasQris && (
+          <div class="flex flex-col gap-1.5">
+            <span class="text-xs font-medium text-tag-gray-fg">Gambar QRIS toko (opsional)</span>
+            <input
+              ref={qrisInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              class="sr-only"
+              onChange={handleQrisUpload}
+            />
+            <div class="flex items-center gap-3 rounded-xl border border-line bg-surface-alt p-3">
+              {qrisUrl ? (
+                <img src={qrisUrl} alt="Gambar QRIS toko" class="size-16 shrink-0 rounded-xl bg-surface object-contain p-1" />
+              ) : (
+                <div class="grid size-16 shrink-0 place-items-center rounded-xl bg-tag-gray-bg text-ink-subtle">
+                  <ImageIcon class="size-6" />
+                </div>
+              )}
+              <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={uploadingQris}
+                  onClick={() => qrisInputRef.current?.click()}
+                >
+                  {uploadingQris ? 'Mengunggah...' : qrisUrl ? 'Ganti QRIS' : 'Unggah QRIS'}
+                </Button>
+                {qrisUrl && (
+                  <Button variant="ghost" size="sm" disabled={uploadingQris} onClick={() => setQrisUrl(null)}>
+                    Hapus
+                  </Button>
+                )}
+                <p class="w-full text-xs text-ink-muted">Akan ditampilkan saat warga memilih pembayaran QRIS.</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {hasTransfer && (
+          <label class="flex flex-col gap-1.5">
+            <span class="text-xs font-medium text-tag-gray-fg">Info rekening / e-wallet (opsional)</span>
+            <textarea
+              rows={3}
+              maxLength={300}
+              value={transferInfo}
+              onInput={(e) => setTransferInfo(e.currentTarget.value)}
+              placeholder={'mis. BCA 1234567890 a.n. Dapur Bunda\nDANA 081234567890 a.n. Siti'}
+              class={`${inputClass} resize-none`}
+            />
+          </label>
+        )}
+
         {error && <Alert tone="error">{error}</Alert>}
         {saved && <Alert tone="success">Pengaturan katalog tersimpan.</Alert>}
 
-        <Button type="submit" disabled={saving} class="self-start">
+        <Button type="submit" disabled={saving || uploadingQris} class="self-start">
           {saving ? 'Menyimpan...' : 'Simpan Pengaturan Katalog'}
         </Button>
       </form>

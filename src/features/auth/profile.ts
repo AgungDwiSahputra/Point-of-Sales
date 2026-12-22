@@ -1,4 +1,5 @@
 import { atom } from 'nanostores';
+import { sanitizePaymentMethods, type CatalogPaymentMethod } from '@/features/catalog/catalogUtils';
 import { supabase } from '@/lib/supabase';
 
 export interface Profile {
@@ -12,6 +13,9 @@ export interface Profile {
   whatsapp: string | null;
   catalog_enabled: boolean;
   catalog_note: string | null;
+  catalog_payment_methods: CatalogPaymentMethod[];
+  catalog_qris_url: string | null;
+  catalog_transfer_info: string | null;
 }
 
 type ProfileState =
@@ -34,6 +38,9 @@ function readCache(userId: string): Profile | null {
           whatsapp: cached.whatsapp ?? null,
           catalog_enabled: cached.catalog_enabled ?? false,
           catalog_note: cached.catalog_note ?? null,
+          catalog_payment_methods: sanitizePaymentMethods(cached.catalog_payment_methods),
+          catalog_qris_url: cached.catalog_qris_url ?? null,
+          catalog_transfer_info: cached.catalog_transfer_info ?? null,
         }
       : null;
   } catch {
@@ -53,6 +60,9 @@ async function fetchProfile(userId: string): Promise<Profile | null> {
     whatsapp: data.whatsapp ?? null,
     catalog_enabled: Boolean(data.catalog_enabled),
     catalog_note: data.catalog_note ?? null,
+    catalog_payment_methods: sanitizePaymentMethods(data.catalog_payment_methods),
+    catalog_qris_url: data.catalog_qris_url ?? null,
+    catalog_transfer_info: data.catalog_transfer_info ?? null,
   };
   if (profile.role !== 'cashier' || !profile.owner_id) return profile;
 
@@ -113,6 +123,9 @@ export interface CatalogSettingsInput {
   whatsapp: string | null;
   catalog_enabled: boolean;
   catalog_note: string | null;
+  catalog_payment_methods: CatalogPaymentMethod[];
+  catalog_qris_url: string | null;
+  catalog_transfer_info: string | null;
 }
 
 export async function updateCatalogSettings(userId: string, input: CatalogSettingsInput): Promise<void> {
@@ -123,6 +136,9 @@ export async function updateCatalogSettings(userId: string, input: CatalogSettin
       whatsapp: input.whatsapp,
       catalog_enabled: input.catalog_enabled,
       catalog_note: input.catalog_note,
+      catalog_payment_methods: input.catalog_payment_methods,
+      catalog_qris_url: input.catalog_qris_url,
+      catalog_transfer_info: input.catalog_transfer_info,
     })
     .eq('id', userId);
   if (error) {

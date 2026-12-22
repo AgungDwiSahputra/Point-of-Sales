@@ -4,6 +4,7 @@ import {
   BoxIcon,
   CheckIcon,
   CopyIcon,
+  ExternalLinkIcon,
   ImageIcon,
   MinusIcon,
   PlusIcon,
@@ -23,7 +24,12 @@ import Spinner from '@/components/ui/Spinner';
 import TextField, { inputClass } from '@/components/ui/TextField';
 import { describeError } from '@/lib/errors';
 import { formatRupiah } from '@/lib/format';
-import { buildOrderWhatsappMessage, buildWhatsappUrl } from './catalogUtils';
+import {
+  buildOrderWhatsappMessage,
+  buildWhatsappUrl,
+  paymentMethodLabel,
+  type CatalogPaymentMethod,
+} from './catalogUtils';
 import { fetchPublicCatalog, type PublicCatalog, type PublicProduct, type StockStatus } from './publicCatalogApi';
 
 type CartMap = Record<string, number>;
@@ -73,7 +79,9 @@ export default function PublicCatalog() {
   const [customerName, setCustomerName] = useState(initialCustomer.name);
   const [customerAddress, setCustomerAddress] = useState(initialCustomer.address);
   const [customerNote, setCustomerNote] = useState('');
+  const [selectedPayment, setSelectedPayment] = useState<CatalogPaymentMethod | undefined>(undefined);
   const [copiedOrder, setCopiedOrder] = useState(false);
+  const [copiedTransfer, setCopiedTransfer] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
@@ -87,6 +95,7 @@ export default function PublicCatalog() {
           return;
         }
         setCatalog(result);
+        setSelectedPayment(result.store.payment_methods[0]);
         setStatus('ready');
         document.title = `${result.store.name} — Katalog Sahma.id`;
 
@@ -168,7 +177,12 @@ export default function PublicCatalog() {
     return buildOrderWhatsappMessage(
       catalog.store.name,
       cartItems.map(({ product, qty }) => ({ name: product.name, price: product.price, qty })),
-      { name: customerName, address: customerAddress, note: customerNote }
+      {
+        name: customerName,
+        address: customerAddress,
+        note: customerNote,
+        paymentMethod: selectedPayment,
+      }
     );
   };
 
@@ -187,6 +201,17 @@ export default function PublicCatalog() {
       await navigator.clipboard.writeText(buildOrderMessage());
       setCopiedOrder(true);
       setTimeout(() => setCopiedOrder(false), 2000);
+    } catch {
+      // Browser tidak mengizinkan clipboard otomatis.
+    }
+  };
+
+  const copyTransferInfo = async () => {
+    if (!catalog?.store.transfer_info) return;
+    try {
+      await navigator.clipboard.writeText(catalog.store.transfer_info);
+      setCopiedTransfer(true);
+      setTimeout(() => setCopiedTransfer(false), 2000);
     } catch {
       // Browser tidak mengizinkan clipboard otomatis.
     }
@@ -255,6 +280,16 @@ export default function PublicCatalog() {
           {catalog.store.note && (
             <div class="mt-4 rounded-xl bg-white/15 px-3.5 py-2.5 text-xs leading-relaxed text-white">
               {catalog.store.note}
+            </div>
+          )}
+          {catalog.store.payment_methods.length > 0 && (
+            <div class="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
+              <span class="text-white/80">Pembayaran:</span>
+              {catalog.store.payment_methods.map((method) => (
+                <span key={method} class="rounded-full bg-white/20 px-2.5 py-0.5 font-medium text-white">
+                  {paymentMethodLabel(method)}
+                </span>
+              ))}
             </div>
           )}
         </div>
@@ -360,6 +395,79 @@ export default function PublicCatalog() {
               <span class="text-sm font-medium text-brand">Total pesanan</span>
               <span class="text-lg font-bold tabular-nums text-brand">{formatRupiah(totalAmount)}</span>
             </div>
+
+            {catalog.store.payment_methods.length > 0 && (
+              <div class="flex flex-col gap-2.5">
+                <span class="text-xs font-medium text-tag-gray-fg">Metode pembayaran</span>
+                <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Metode pembayaran">
+                  {catalog.store.payment_methods.map((method) => {
+                    const active = selectedPayment === method;
+                    return (
+                      <button
+                        key={method}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setSelectedPayment(method)}
+                        class={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/25 ${
+                          active
+                            ? 'border-brand bg-accent-tint text-brand'
+                            : 'border-line bg-surface text-tag-gray-fg hover:bg-surface-alt'
+                        }`}
+                      >
+                        {active && <CheckIcon class="size-4" />}
+                        {paymentMethodLabel(method)}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {selectedPayment === 'qris' && (
+                  <div class="rounded-xl border border-line bg-surface-alt p-3.5 text-center">
+                    {catalog.store.qris_url ? (
+                      <div class="flex flex-col items-center gap-2.5">
+                        <img
+                          src={catalog.store.qris_url}
+                          alt={`QRIS ${catalog.store.name}`}
+                          class="max-h-64 w-auto rounded-xl border border-line bg-surface p-2 object-contain"
+                        />
+                        <p class="text-xs text-ink-muted">Scan atau simpan QRIS, lalu kirim bukti bayar di WhatsApp.</p>
+                        <a
+                          href={catalog.store.qris_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-tag-gray-fg transition hover:bg-tag-gray-bg"
+                        >
+                          <ExternalLinkIcon class="size-3.5" />
+                          Buka Gambar QRIS
+                        </a>
+                      </div>
+                    ) : (
+                      <p class="text-xs text-ink-muted">Kode QRIS akan dikirimkan penjual lewat WhatsApp.</p>
+                    )}
+                  </div>
+                )}
+
+                {selectedPayment === 'transfer' && (
+                  <div class="rounded-xl border border-line bg-surface-alt p-3.5">
+                    {catalog.store.transfer_info ? (
+                      <div class="flex flex-col gap-2.5">
+                        <p class="whitespace-pre-line text-sm font-medium text-ink">{catalog.store.transfer_info}</p>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <span class="text-xs text-ink-muted">Kirim bukti transfer di WhatsApp setelah memesan.</span>
+                          <Button variant="outline" size="sm" onClick={copyTransferInfo}>
+                            {copiedTransfer ? <CheckIcon class="size-4" /> : <CopyIcon class="size-4" />}
+                            {copiedTransfer ? 'Tersalin' : 'Salin Rekening'}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p class="text-xs text-ink-muted">Nomor rekening akan dikirimkan penjual lewat WhatsApp.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             <TextField
               label="Nama pemesan"

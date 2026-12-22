@@ -52,6 +52,32 @@ export function buildPromoMessage(storeName: string, catalogUrl: string, note?: 
   return lines.join('\n');
 }
 
+export type CatalogPaymentMethod = 'cash' | 'qris' | 'transfer';
+
+export const CATALOG_PAYMENT_OPTIONS: ReadonlyArray<{ key: CatalogPaymentMethod; label: string }> = [
+  { key: 'cash', label: 'Tunai / COD' },
+  { key: 'qris', label: 'QRIS' },
+  { key: 'transfer', label: 'Transfer / E-Wallet' },
+];
+
+const PAYMENT_LABEL: Record<CatalogPaymentMethod, string> = {
+  cash: 'Tunai / COD',
+  qris: 'QRIS',
+  transfer: 'Transfer / E-Wallet',
+};
+
+export function paymentMethodLabel(method: CatalogPaymentMethod): string {
+  return PAYMENT_LABEL[method];
+}
+
+export function sanitizePaymentMethods(raw: unknown): CatalogPaymentMethod[] {
+  if (!Array.isArray(raw)) return ['cash'];
+  const valid = raw.filter(
+    (item): item is CatalogPaymentMethod => item === 'cash' || item === 'qris' || item === 'transfer'
+  );
+  return [...new Set(valid)];
+}
+
 export interface OrderMessageItem {
   name: string;
   price: number;
@@ -62,6 +88,7 @@ export interface OrderCustomerInfo {
   name: string;
   address?: string;
   note?: string;
+  paymentMethod?: CatalogPaymentMethod;
 }
 
 export function buildOrderWhatsappMessage(
@@ -78,6 +105,7 @@ export function buildOrderWhatsappMessage(
   ];
 
   const details: string[] = [];
+  if (customer.paymentMethod) details.push(`Pembayaran: ${paymentMethodLabel(customer.paymentMethod)}`);
   if (customer.name.trim()) details.push(`Nama: ${customer.name.trim()}`);
   if (customer.address?.trim()) details.push(`Alamat/Blok: ${customer.address.trim()}`);
   if (customer.note?.trim()) details.push(`Catatan: ${customer.note.trim()}`);
