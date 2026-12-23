@@ -1,7 +1,7 @@
 import { atom, computed } from 'nanostores';
 import { storeOwnerId, type Profile } from '@/features/auth/profile';
 import { orderCode } from '@/features/catalog/catalogUtils';
-import { completeActiveOnlineOrder, setActiveOnlineOrder } from '@/features/orders/onlineOrdersStore';
+import { recordCheckoutForActiveOrder, setActiveOnlineOrder } from '@/features/orders/onlineOrdersStore';
 import {
   mapOrderPaymentMethod,
   mapOrderToCartItems,
@@ -78,6 +78,7 @@ export async function loadOrderIntoCart(
     code: orderCode(order.id),
     customerName: order.customer_name,
     paymentMethod: order.payment_method,
+    status: order.status,
     warnings,
   });
 
@@ -171,7 +172,7 @@ export async function checkout(profile: Profile): Promise<ActionResult> {
 
   resetCart();
   lastTransaction.set(transaction);
-  void completeActiveOnlineOrder(transaction.id);
+  void recordCheckoutForActiveOrder(transaction.id);
   void syncPendingTransactions();
   return { ok: true };
 }

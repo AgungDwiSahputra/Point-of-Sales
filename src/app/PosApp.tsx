@@ -10,11 +10,7 @@ import { clearProfile, loadProfile, profileState, storeOwnerId, type Profile } f
 import { currentUser, sessionLoading, signOut } from '@/features/auth/session';
 import CashierPage from '@/features/cart/CashierPage';
 import { loadOrderIntoCart } from '@/features/cart/cartStore';
-import {
-  changeOnlineOrderStatus,
-  newOrderCount,
-  startOnlineOrdersSync,
-} from '@/features/orders/onlineOrdersStore';
+import { newOrderCount, startOnlineOrdersSync } from '@/features/orders/onlineOrdersStore';
 import type { OnlineOrder } from '@/features/orders/ordersApi';
 import OrdersPage from '@/features/orders/OrdersPage';
 import { refreshCatalog } from '@/features/products/productCache';
@@ -99,9 +95,6 @@ function AuthenticatedApp({ profile }: { profile: Profile }) {
     const result = await loadOrderIntoCart(order, storeId);
     if (!result.ok) return result.error ?? 'Gagal memuat pesanan ke keranjang.';
 
-    if (order.status === 'new') {
-      void changeOnlineOrderStatus(order.id, 'processing');
-    }
     setView('kasir');
     window.scrollTo(0, 0);
     return null;

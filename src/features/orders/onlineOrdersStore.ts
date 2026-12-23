@@ -4,9 +4,11 @@ import { describeError, type ActionResult } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 import {
   fetchOnlineOrders,
+  nextStatusAfterCheckout,
   updateOnlineOrderStatus,
   type OnlineOrder,
   type OnlineOrderStatus,
+  type UpdateOrderOptions,
 } from './ordersApi';
 
 export interface ActiveOrderLink {
@@ -14,11 +16,13 @@ export interface ActiveOrderLink {
   code: string;
   customerName: string;
   paymentMethod: CatalogPaymentMethod;
+  status: OnlineOrderStatus;
   warnings: string[];
 }
 
-interface PendingOrderCompletion {
+interface PendingOrderUpdate {
   orderId: string;
+  status: OnlineOrderStatus;
   transactionId: string;
 }
 
@@ -36,6 +40,11 @@ export const newOrderCount = computed(
   (list) => list.filter((order) => order.status === 'new').length
 );
 
+function parseOrderStatus(raw: unknown): OnlineOrderStatus {
+  if (raw === 'processing' || raw === 'ready' || raw === 'done' || raw === 'cancelled') return raw;
+  return 'new';
+}
+
 function readActiveOrder(): ActiveOrderLink | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -46,6 +55,7 @@ function readActiveOrder(): ActiveOrderLink | null {
       code: typeof raw.code === 'string' ? raw.code : '',
       customerName: typeof raw.customerName === 'string' ? raw.customerName : '',
       paymentMethod: raw.paymentMethod === 'qris' || raw.paymentMethod === 'transfer' ? raw.paymentMethod : 'cash',
+      status: parseOrderStatus(raw.status),
       warnings: Array.isArray(raw.warnings) ? raw.warnings.filter((w: unknown): w is string => typeof w === 'string') : [],
     };
   } catch {
@@ -64,21 +74,27 @@ export function setActiveOnlineOrder(link: ActiveOrderLink | null): void {
   }
 }
 
-function readPendingCompletions(): PendingOrderCompletion[] {
+function readPendingUpdates(): PendingOrderUpdate[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = JSON.parse(localStorage.getItem(PENDING_COMPLETIONS_KEY) ?? '[]');
     if (!Array.isArray(raw)) return [];
-    return raw.filter(
-      (entry): entry is PendingOrderCompletion =>
-        Boolean(entry) && typeof entry.orderId === 'string' && typeof entry.transactionId === 'string'
-    );
+    return raw
+      .filter(
+        (entry): entry is Record<string, unknown> =>
+          Boolean(entry) && typeof entry.orderId === 'string' && typeof entry.transactionId === 'string'
+      )
+      .map((entry) => ({
+        orderId: String(entry.orderId),
+        status: parseOrderStatus(entry.status ?? 'processing'),
+        transactionId: String(entry.transactionId),
+      }));
   } catch {
     return [];
   }
 }
 
-function writePendingCompletions(items: PendingOrderCompletion[]): void {
+function writePendingUpdates(items: PendingOrderUpdate[]): void {
   if (typeof window === 'undefined') return;
   try {
     if (items.length === 0) localStorage.removeItem(PENDING_COMPLETIONS_KEY);
@@ -90,61 +106,72 @@ function writePendingCompletions(items: PendingOrderCompletion[]): void {
 
 export async function flushPendingOrderCompletions(): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-  const pending = readPendingCompletions();
+  const pending = readPendingUpdates();
   if (pending.length === 0) return;
 
-  const remaining: PendingOrderCompletion[] = [];
+  const remaining: PendingOrderUpdate[] = [];
   for (const item of pending) {
-    const res = await updateOnlineOrderStatus(item.orderId, 'done', item.transactionId);
+    const res = await updateOnlineOrderStatus(item.orderId, item.status, {
+      transactionId: item.transactionId,
+    });
     if (res.ok) {
-      patchLocalOrder(item.orderId, 'done', item.transactionId);
+      patchLocalOrder(item.orderId, item.status, { transactionId: item.transactionId });
     } else {
       remaining.push(item);
     }
   }
-  writePendingCompletions(remaining);
+  writePendingUpdates(remaining);
 }
 
-function patchLocalOrder(orderId: string, status: OnlineOrderStatus, transactionId?: string): void {
+function patchLocalOrder(orderId: string, status: OnlineOrderStatus, options: UpdateOrderOptions = {}): void {
   const now = new Date().toISOString();
   onlineOrders.set(
     onlineOrders.get().map((order) =>
       order.id === orderId
-        ? { ...order, status, transaction_id: transactionId ?? order.transaction_id, updated_at: now }
+        ? {
+            ...order,
+            status,
+            transaction_id: options.transactionId ?? order.transaction_id,
+            delivery_proof_url:
+              options.deliveryProofUrl !== undefined ? options.deliveryProofUrl : order.delivery_proof_url,
+            updated_at: now,
+          }
         : order
     )
   );
 }
 
-export async function completeActiveOnlineOrder(transactionId: string): Promise<void> {
+// Dipanggil otomatis setelah kasir menekan Bayar: transaksi tercatat, status pindah ke Diproses (atau tetap Siap Diantar).
+export async function recordCheckoutForActiveOrder(transactionId: string): Promise<void> {
   const current = activeOnlineOrder.get();
   if (!current) return;
   setActiveOnlineOrder(null);
 
+  const nextStatus = nextStatusAfterCheckout(current.status);
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    const queued = readPendingCompletions().filter((entry) => entry.orderId !== current.id);
-    writePendingCompletions([...queued, { orderId: current.id, transactionId }]);
-    patchLocalOrder(current.id, 'done', transactionId);
+    const queued = readPendingUpdates().filter((entry) => entry.orderId !== current.id);
+    writePendingUpdates([...queued, { orderId: current.id, status: nextStatus, transactionId }]);
+    patchLocalOrder(current.id, nextStatus, { transactionId });
     return;
   }
 
-  const res = await updateOnlineOrderStatus(current.id, 'done', transactionId);
+  const res = await updateOnlineOrderStatus(current.id, nextStatus, { transactionId });
   if (res.ok) {
-    patchLocalOrder(current.id, 'done', transactionId);
+    patchLocalOrder(current.id, nextStatus, { transactionId });
   } else {
-    const queued = readPendingCompletions().filter((entry) => entry.orderId !== current.id);
-    writePendingCompletions([...queued, { orderId: current.id, transactionId }]);
+    const queued = readPendingUpdates().filter((entry) => entry.orderId !== current.id);
+    writePendingUpdates([...queued, { orderId: current.id, status: nextStatus, transactionId }]);
   }
 }
 
 export async function changeOnlineOrderStatus(
   orderId: string,
   status: OnlineOrderStatus,
-  transactionId?: string
+  options: UpdateOrderOptions = {}
 ): Promise<ActionResult> {
-  const res = await updateOnlineOrderStatus(orderId, status, transactionId);
+  const res = await updateOnlineOrderStatus(orderId, status, options);
   if (res.ok) {
-    patchLocalOrder(orderId, status, transactionId);
+    patchLocalOrder(orderId, status, options);
     if (activeOnlineOrder.get()?.id === orderId && (status === 'done' || status === 'cancelled')) {
       setActiveOnlineOrder(null);
     }

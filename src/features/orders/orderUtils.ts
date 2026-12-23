@@ -29,8 +29,17 @@ export interface OnlineOrder {
   total_amount: number;
   status: OnlineOrderStatus;
   transaction_id: string | null;
+  delivery_proof_url: string | null;
   created_at: string;
   updated_at: string;
+}
+
+// Setelah dicatat di kasir, pesanan baru masuk ke "Diproses" (bukan langsung selesai).
+// Jika sudah di tahap "Siap Diantar" (mis. COD bayar saat antar), tetap di "Siap Diantar".
+export function nextStatusAfterCheckout(current: OnlineOrderStatus): OnlineOrderStatus {
+  if (current === 'ready') return 'ready';
+  if (current === 'done' || current === 'cancelled') return current;
+  return 'processing';
 }
 
 export interface OrderCartMapping {
@@ -110,7 +119,8 @@ export function buildSellerWhatsappMessage(
   }
 
   if (kind === 'done') {
-    return `Halo Kak ${order.customer_name}, pesanan *${code}* (${total}) sudah selesai diterima. Terima kasih sudah belanja di *${storeName}*!`;
+    const base = `Halo Kak ${order.customer_name}, pesanan *${code}* (${total}) sudah selesai diantar. Terima kasih sudah belanja di *${storeName}*!`;
+    return order.delivery_proof_url ? `${base}\nBukti antar: ${order.delivery_proof_url}` : base;
   }
 
   const lines = [

@@ -103,6 +103,16 @@ export function uploadQrisImage(storeId: string, file: File): Promise<UploadImag
   });
 }
 
+// Foto bukti pengantaran disimpan di <storeId>/delivery/ agar kasir maupun pemilik bisa mengunggah.
+export function uploadDeliveryProofImage(storeId: string, file: File): Promise<UploadImageResult> {
+  return uploadStoreImage(storeId, file, {
+    prefix: 'delivery/',
+    maxEdge: 1200,
+    quality: 0.82,
+    errorLabel: 'Gagal mengunggah foto bukti antar.',
+  });
+}
+
 // Hapus file gambar lama dari bucket Storage (best-effort, tidak menggagalkan penyimpanan).
 export async function deleteStoreImage(url: string | null | undefined): Promise<void> {
   const path = extractStoragePath(url, BUCKET);

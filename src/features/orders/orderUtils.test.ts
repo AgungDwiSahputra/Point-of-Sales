@@ -4,6 +4,7 @@ import {
   buildSellerWhatsappMessage,
   mapOrderPaymentMethod,
   mapOrderToCartItems,
+  nextStatusAfterCheckout,
   type OnlineOrder,
 } from './orderUtils';
 
@@ -44,7 +45,14 @@ describe('ordersApi helpers', () => {
     expect(mapOrderPaymentMethod('transfer')).toBe('cash');
   });
 
-  it('menyusun pesan WA penjual untuk konfirmasi, siap diantar, dan selesai', () => {
+  it('menentukan status setelah checkout kasir (masuk Diproses atau tetap Siap Diantar)', () => {
+    expect(nextStatusAfterCheckout('new')).toBe('processing');
+    expect(nextStatusAfterCheckout('processing')).toBe('processing');
+    expect(nextStatusAfterCheckout('ready')).toBe('ready');
+    expect(nextStatusAfterCheckout('done')).toBe('done');
+  });
+
+  it('menyusun pesan WA penjual untuk konfirmasi, siap diantar, dan selesai (dengan/tanpa foto bukti)', () => {
     const order: OnlineOrder = {
       id: 'ab12cd34-0000-4000-8000-000000000001',
       store_id: 'u1',
@@ -57,6 +65,7 @@ describe('ordersApi helpers', () => {
       total_amount: 30000,
       status: 'new',
       transaction_id: null,
+      delivery_proof_url: null,
       created_at: '2026-12-22T10:00:00Z',
       updated_at: '2026-12-22T10:00:00Z',
     };
@@ -78,7 +87,16 @@ describe('ordersApi helpers', () => {
     const done = buildSellerWhatsappMessage('Dapur Bunda', order, 'done');
     expect(done).toContain('Ibu Rina');
     expect(done).toContain('*#AB12CD*');
-    expect(done).toContain('selesai diterima');
-    expect(done).toContain('*Dapur Bunda*');
+    expect(done).toContain('selesai diantar');
+    expect(done).not.toContain('Bukti antar:');
+
+    const doneWithProof = buildSellerWhatsappMessage(
+      'Dapur Bunda',
+      { ...order, delivery_proof_url: 'https://contoh.supabase.co/storage/v1/object/public/product-images/u1/delivery/1.webp' },
+      'done'
+    );
+    expect(doneWithProof).toContain(
+      'Bukti antar: https://contoh.supabase.co/storage/v1/object/public/product-images/u1/delivery/1.webp'
+    );
   });
 });

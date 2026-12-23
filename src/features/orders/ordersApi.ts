@@ -1,4 +1,4 @@
-import type { CatalogPaymentMethod } from '@/features/catalog/catalogUtils';
+import { safeHttpsUrl, type CatalogPaymentMethod } from '@/features/catalog/catalogUtils';
 import { describeError, type ActionResult } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 import type { OnlineOrder, OnlineOrderItem, OnlineOrderStatus } from './orderUtils';
@@ -7,6 +7,7 @@ export {
   buildSellerWhatsappMessage,
   mapOrderPaymentMethod,
   mapOrderToCartItems,
+  nextStatusAfterCheckout,
   type OnlineOrder,
   type OnlineOrderItem,
   type OnlineOrderStatus,
@@ -37,7 +38,7 @@ function normalizeItems(raw: unknown): OnlineOrderItem[] {
 }
 
 const ORDER_COLUMNS =
-  'id, store_id, customer_name, customer_phone, customer_address, note, payment_method, items, total_amount, status, transaction_id, created_at, updated_at';
+  'id, store_id, customer_name, customer_phone, customer_address, note, payment_method, items, total_amount, status, transaction_id, delivery_proof_url, created_at, updated_at';
 
 function toOnlineOrder(row: Record<string, unknown>): OnlineOrder {
   return {
@@ -52,6 +53,7 @@ function toOnlineOrder(row: Record<string, unknown>): OnlineOrder {
     total_amount: Math.round(Number(row.total_amount ?? 0)),
     status: normalizeStatus(row.status),
     transaction_id: row.transaction_id ? String(row.transaction_id) : null,
+    delivery_proof_url: safeHttpsUrl(typeof row.delivery_proof_url === 'string' ? row.delivery_proof_url : null),
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -84,13 +86,25 @@ export async function fetchOnlineOrders(storeId: string): Promise<OnlineOrder[]>
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
+export interface UpdateOrderOptions {
+  transactionId?: string;
+  deliveryProofUrl?: string | null;
+}
+
 export async function updateOnlineOrderStatus(
   orderId: string,
   status: OnlineOrderStatus,
-  transactionId?: string
+  options: UpdateOrderOptions = {}
 ): Promise<ActionResult> {
-  const patch: { status: OnlineOrderStatus; transaction_id?: string } = { status };
-  if (transactionId) patch.transaction_id = transactionId;
+  const patch: {
+    status: OnlineOrderStatus;
+    transaction_id?: string;
+    delivery_proof_url?: string | null;
+  } = { status };
+  if (options.transactionId) patch.transaction_id = options.transactionId;
+  if (options.deliveryProofUrl !== undefined) {
+    patch.delivery_proof_url = safeHttpsUrl(options.deliveryProofUrl);
+  }
 
   const { error } = await supabase.from('online_orders').update(patch).eq('id', orderId);
   if (error) return { ok: false, error: describeError(error, 'Gagal memperbarui status pesanan.') };

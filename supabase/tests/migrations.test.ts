@@ -409,12 +409,26 @@ describe('pesanan online', () => {
     );
     expect(ready).toEqual([{ status: 'ready' }]);
 
-    const updated = await as<{ status: string; transaction_id: string }>(
+    const updated = await as<{ status: string; transaction_id: string; delivery_proof_url: string }>(
       CASHIER,
-      `update online_orders set status = 'done', transaction_id = '${TX}' where id = $1 returning status, transaction_id`,
+      `update online_orders
+       set status = 'done',
+           transaction_id = '${TX}',
+           delivery_proof_url = 'https://contoh.supabase.co/storage/v1/object/public/product-images/a/delivery/1.webp'
+       where id = $1
+       returning status, transaction_id, delivery_proof_url`,
       [id]
     );
-    expect(updated).toEqual([{ status: 'done', transaction_id: TX }]);
+    expect(updated).toEqual([
+      {
+        status: 'done',
+        transaction_id: TX,
+        delivery_proof_url: 'https://contoh.supabase.co/storage/v1/object/public/product-images/a/delivery/1.webp',
+      },
+    ]);
+    await expect(
+      as(CASHIER, `update online_orders set delivery_proof_url = 'javascript:alert(1)' where id = $1`, [id])
+    ).rejects.toThrow();
     await expect(
       as(CASHIER, `update online_orders set status = 'new' where id = $1`, [id])
     ).rejects.toThrow(/tidak bisa diubah statusnya/);
