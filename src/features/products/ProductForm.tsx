@@ -6,7 +6,7 @@ import MoneyInput from '@/components/ui/MoneyInput';
 import Switch from '@/components/ui/Switch';
 import TextField, { inputClass } from '@/components/ui/TextField';
 import type { LocalProduct } from '@/lib/db';
-import { uploadProductImage } from './productImage';
+import { deleteStoreImage, uploadProductImage } from './productImage';
 import { createProduct, updateProduct } from './productManagement';
 
 interface ProductFormProps {
@@ -16,12 +16,13 @@ interface ProductFormProps {
 }
 
 export default function ProductForm({ storeId, product, onDone }: ProductFormProps) {
+  const initialImageUrl = product?.image_url ?? null;
   const [name, setName] = useState(product?.name ?? '');
   const [price, setPrice] = useState<number | null>(product?.price ?? null);
   const [stock, setStock] = useState(product ? String(product.stock) : '');
   const [sku, setSku] = useState(product?.sku ?? '');
   const [description, setDescription] = useState(product?.description ?? '');
-  const [imageUrl, setImageUrl] = useState<string | null>(product?.image_url ?? null);
+  const [imageUrl, setImageUrl] = useState<string | null>(initialImageUrl);
   const [showInCatalog, setShowInCatalog] = useState(product?.show_in_catalog ?? true);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,8 +40,13 @@ export default function ProductForm({ storeId, product, onDone }: ProductFormPro
     const result = await uploadProductImage(storeId, file);
     setUploading(false);
 
-    if (result.ok) setImageUrl(result.url);
-    else setError(result.error);
+    if (result.ok) {
+      // Jika sebelumnya sempat upload foto baru lalu diganti lagi sebelum simpan, hapus file sementara itu.
+      if (imageUrl && imageUrl !== initialImageUrl) void deleteStoreImage(imageUrl);
+      setImageUrl(result.url);
+    } else {
+      setError(result.error);
+    }
   };
 
   const submit = async (e: Event) => {
@@ -60,8 +66,14 @@ export default function ProductForm({ storeId, product, onDone }: ProductFormPro
     const result = product ? await updateProduct(product, input) : await createProduct(storeId, input);
 
     setSubmitting(false);
-    if (result.ok) onDone();
-    else setError(result.error ?? 'Gagal menyimpan produk');
+    if (result.ok) {
+      if (initialImageUrl && initialImageUrl !== imageUrl) {
+        void deleteStoreImage(initialImageUrl);
+      }
+      onDone();
+    } else {
+      setError(result.error ?? 'Gagal menyimpan produk');
+    }
   };
 
   return (

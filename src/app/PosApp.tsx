@@ -93,6 +93,9 @@ function AuthenticatedApp({ profile }: { profile: Profile }) {
   }, [userId, storeId]);
 
   const handleProcessOrder = async (order: OnlineOrder): Promise<string | null> => {
+    if (navigator.onLine) {
+      await refreshCatalog(storeId);
+    }
     const result = await loadOrderIntoCart(order, storeId);
     if (!result.ok) return result.error ?? 'Gagal memuat pesanan ke keranjang.';
 

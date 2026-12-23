@@ -199,20 +199,23 @@ export default function PublicCatalog() {
     }
   };
 
-  const buildOrderMessage = (code?: string) => {
+  const buildOrderMessage = (
+    code?: string,
+    overrideItems?: ReadonlyArray<{ name: string; price: number; qty: number }>
+  ) => {
     if (!catalog) return '';
-    return buildOrderWhatsappMessage(
-      catalog.store.name,
-      cartItems.map(({ product, qty }) => ({ name: product.name, price: product.price, qty })),
-      {
-        name: customerName,
-        phone: customerPhone,
-        address: customerAddress,
-        note: customerNote,
-        paymentMethod: selectedPayment,
-        orderCode: code,
-      }
-    );
+    const messageItems =
+      overrideItems && overrideItems.length > 0
+        ? overrideItems
+        : cartItems.map(({ product, qty }) => ({ name: product.name, price: product.price, qty }));
+    return buildOrderWhatsappMessage(catalog.store.name, messageItems, {
+      name: customerName,
+      phone: customerPhone,
+      address: customerAddress,
+      note: customerNote,
+      paymentMethod: selectedPayment,
+      orderCode: code,
+    });
   };
 
   const sendToWhatsapp = () => {
@@ -256,7 +259,7 @@ export default function PublicCatalog() {
         code,
         total: result.total,
         paymentMethod: selectedPayment,
-        whatsappMessage: buildOrderMessage(code),
+        whatsappMessage: buildOrderMessage(code, result.items),
       });
       setCart({});
       setCustomerNote('');

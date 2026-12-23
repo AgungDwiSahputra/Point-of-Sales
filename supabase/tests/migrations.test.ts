@@ -87,14 +87,21 @@ describe('isolasi antar-toko', () => {
     expect(Number(rows[0].price)).toBe(5000);
   });
 
-  it('menolak transaksi yang disisipkan ke toko lain', async () => {
+  it('menolak direct insert transaksi (wajib lewat sync_transaction) dan lintas toko', async () => {
     await expect(
       as(
         OWNER_B,
         `insert into transactions (id, user_id, cashier_id, total_amount, items, client_created_at)
          values ('${TX}', '${OWNER_A}', '${OWNER_B}', 1, '[]', now())`
       )
-    ).rejects.toThrow(/row-level security/);
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      as(
+        OWNER_A,
+        `insert into transactions (id, user_id, total_amount, items, client_created_at)
+         values ('${TX}', '${OWNER_A}', 1, '[]', now())`
+      )
+    ).rejects.toThrow(/permission denied/);
     await expect(sync(OWNER_B, payload())).rejects.toThrow(/tidak berhak/);
   });
 
@@ -186,8 +193,7 @@ describe('sync_transaction dan void_transaction', () => {
   });
 
   it('transaksi versi lama (stock_deducted null) mengembalikan semua stok saat dibatalkan', async () => {
-    await as(
-      OWNER_A,
+    await db.exec(
       `insert into transactions (id, user_id, total_amount, items, client_created_at)
        values ('${TX}', '${OWNER_A}', 10000, '[{"product_id":"${PRODUCT}","name":"Kopi","price":5000,"qty":2}]', now())`
     );
@@ -321,8 +327,10 @@ describe('pesanan online', () => {
     customer: Record<string, unknown> = {},
     items: unknown = [{ product_id: PRODUCT, qty: 2 }],
     slug = 'toko-a'
-  ): Promise<{ id: string; total: number }> {
-    const [{ data }] = await asAnon<{ data: { id: string; total: number } }>(
+  ): Promise<{ id: string; total: number; items: Array<{ name: string; price: number; qty: number }> }> {
+    const [{ data }] = await asAnon<{
+      data: { id: string; total: number; items: Array<{ name: string; price: number; qty: number }> };
+    }>(
       'select submit_online_order($1, $2::jsonb, $3::jsonb) as data',
       [slug, JSON.stringify({ name: 'Budi', phone: '0812-3456-789', payment_method: 'qris', ...customer }), JSON.stringify(items)]
     );
@@ -337,6 +345,10 @@ describe('pesanan online', () => {
       { product_id: PRODUCT_2, qty: 1 },
     ]);
     expect(result.total).toBe(13_000);
+    expect(result.items).toEqual([
+      expect.objectContaining({ name: 'Kopi', price: 5000, qty: 2 }),
+      expect.objectContaining({ name: 'Teh', price: 3000, qty: 1 }),
+    ]);
 
     const rows = await as<{ customer_phone: string; payment_method: string; status: string; items: unknown[] }>(
       OWNER_A,
@@ -403,8 +415,23 @@ describe('pesanan online', () => {
       [id]
     );
     expect(updated).toEqual([{ status: 'done', transaction_id: TX }]);
+    await expect(
+      as(CASHIER, `update online_orders set status = 'new' where id = $1`, [id])
+    ).rejects.toThrow(/tidak bisa diubah statusnya/);
     await expect(as(CASHIER, `update online_orders set total_amount = 1 where id = $1`, [id])).rejects.toThrow(
       /permission denied/
     );
+  });
+
+  it('menolak URL non-https pada QRIS/foto produk dan metode pembayaran kosong', async () => {
+    await expect(
+      as(OWNER_A, `update profiles set catalog_qris_url = 'javascript:alert(1)' where id = '${OWNER_A}'`)
+    ).rejects.toThrow();
+    await expect(
+      as(OWNER_A, `update products set image_url = 'http://tidak-aman.test/a.jpg' where id = '${PRODUCT}'`)
+    ).rejects.toThrow();
+    await expect(
+      as(OWNER_A, `update profiles set catalog_payment_methods = array[]::text[] where id = '${OWNER_A}'`)
+    ).rejects.toThrow();
   });
 });

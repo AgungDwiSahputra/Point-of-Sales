@@ -1,3 +1,4 @@
+import { extractStoragePath } from '@/features/catalog/catalogUtils';
 import { describeError } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 
@@ -100,4 +101,15 @@ export function uploadQrisImage(storeId: string, file: File): Promise<UploadImag
     quality: 0.92,
     errorLabel: 'Gagal mengunggah gambar QRIS.',
   });
+}
+
+// Hapus file gambar lama dari bucket Storage (best-effort, tidak menggagalkan penyimpanan).
+export async function deleteStoreImage(url: string | null | undefined): Promise<void> {
+  const path = extractStoragePath(url, BUCKET);
+  if (!path) return;
+  try {
+    await supabase.storage.from(BUCKET).remove([path]);
+  } catch {
+    // Abaikan kegagalan penghapusan agar tidak mengganggu alur pengguna.
+  }
 }

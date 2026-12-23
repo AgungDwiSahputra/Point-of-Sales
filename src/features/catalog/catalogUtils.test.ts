@@ -4,12 +4,14 @@ import {
   buildOrderWhatsappMessage,
   buildPromoMessage,
   buildWhatsappUrl,
+  extractStoragePath,
   isValidSlug,
   isValidWhatsapp,
   normalizeSlug,
   normalizeWhatsapp,
   orderCode,
   paymentMethodLabel,
+  safeHttpsUrl,
   sanitizePaymentMethods,
 } from './catalogUtils';
 
@@ -83,5 +85,19 @@ describe('catalogUtils', () => {
 
     const waUrl = buildWhatsappUrl('6281234567890', msg);
     expect(waUrl.startsWith('https://wa.me/6281234567890?text=')).toBe(true);
+  });
+
+  it('menyaring URL non-https dan mengekstrak path Supabase Storage', () => {
+    expect(safeHttpsUrl('https://xyz.supabase.co/storage/v1/object/public/product-images/u1/a.webp')).toBe(
+      'https://xyz.supabase.co/storage/v1/object/public/product-images/u1/a.webp'
+    );
+    expect(safeHttpsUrl('javascript:alert(1)')).toBeNull();
+    expect(safeHttpsUrl('http://contoh.com/a.jpg')).toBeNull();
+    expect(safeHttpsUrl('data:text/html,<script>alert(1)</script>')).toBeNull();
+
+    expect(
+      extractStoragePath('https://xyz.supabase.co/storage/v1/object/public/product-images/owner1/qris-123.webp?v=1')
+    ).toBe('owner1/qris-123.webp');
+    expect(extractStoragePath('https://contoh.com/bukan-storage.jpg')).toBeNull();
   });
 });

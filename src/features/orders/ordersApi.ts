@@ -36,32 +36,52 @@ function normalizeItems(raw: unknown): OnlineOrderItem[] {
     .filter((item) => item.product_id !== '');
 }
 
-export async function fetchOnlineOrders(storeId: string): Promise<OnlineOrder[]> {
-  const { data, error } = await supabase
-    .from('online_orders')
-    .select(
-      'id, store_id, customer_name, customer_phone, customer_address, note, payment_method, items, total_amount, status, transaction_id, created_at, updated_at'
-    )
-    .eq('store_id', storeId)
-    .order('created_at', { ascending: false })
-    .limit(100);
+const ORDER_COLUMNS =
+  'id, store_id, customer_name, customer_phone, customer_address, note, payment_method, items, total_amount, status, transaction_id, created_at, updated_at';
 
-  if (error) throw error;
-  return (data ?? []).map((row) => ({
-    id: row.id,
-    store_id: row.store_id,
-    customer_name: row.customer_name,
-    customer_phone: row.customer_phone,
-    customer_address: row.customer_address ?? null,
-    note: row.note ?? null,
+function toOnlineOrder(row: Record<string, unknown>): OnlineOrder {
+  return {
+    id: String(row.id),
+    store_id: String(row.store_id),
+    customer_name: String(row.customer_name ?? ''),
+    customer_phone: String(row.customer_phone ?? ''),
+    customer_address: row.customer_address ? String(row.customer_address) : null,
+    note: row.note ? String(row.note) : null,
     payment_method: normalizePayment(row.payment_method),
     items: normalizeItems(row.items),
     total_amount: Math.round(Number(row.total_amount ?? 0)),
     status: normalizeStatus(row.status),
-    transaction_id: row.transaction_id ?? null,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  }));
+    transaction_id: row.transaction_id ? String(row.transaction_id) : null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+// Pisahkan pesanan aktif dan riwayat supaya pesanan baru/diproses tidak tertutup oleh arsip lama.
+export async function fetchOnlineOrders(storeId: string): Promise<OnlineOrder[]> {
+  const [activeRes, historyRes] = await Promise.all([
+    supabase
+      .from('online_orders')
+      .select(ORDER_COLUMNS)
+      .eq('store_id', storeId)
+      .in('status', ['new', 'processing', 'ready'])
+      .order('created_at', { ascending: false })
+      .limit(200),
+    supabase
+      .from('online_orders')
+      .select(ORDER_COLUMNS)
+      .eq('store_id', storeId)
+      .in('status', ['done', 'cancelled'])
+      .order('created_at', { ascending: false })
+      .limit(50),
+  ]);
+
+  if (activeRes.error) throw activeRes.error;
+  if (historyRes.error) throw historyRes.error;
+
+  return [...(activeRes.data ?? []), ...(historyRes.data ?? [])]
+    .map((row) => toOnlineOrder(row as unknown as Record<string, unknown>))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
 export async function updateOnlineOrderStatus(

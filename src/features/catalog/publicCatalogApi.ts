@@ -1,4 +1,9 @@
-import { sanitizePaymentMethods, type CatalogPaymentMethod } from './catalogUtils';
+import {
+  safeHttpsUrl,
+  sanitizePaymentMethods,
+  type CatalogPaymentMethod,
+  type OrderMessageItem,
+} from './catalogUtils';
 import { supabase } from '@/lib/supabase';
 
 export type StockStatus = 'available' | 'low' | 'out';
@@ -47,11 +52,15 @@ export async function fetchPublicCatalog(slug: string): Promise<PublicCatalog | 
       whatsapp: raw.store.whatsapp ?? null,
       note: raw.store.note ?? null,
       payment_methods: sanitizePaymentMethods(raw.store.payment_methods),
-      qris_url: raw.store.qris_url ?? null,
+      qris_url: safeHttpsUrl(raw.store.qris_url),
       transfer_info: raw.store.transfer_info ?? null,
     },
     products: Array.isArray(raw.products)
-      ? raw.products.map((p) => ({ ...p, price: Math.round(Number(p.price)) }))
+      ? raw.products.map((p) => ({
+          ...p,
+          image_url: safeHttpsUrl(p.image_url),
+          price: Math.round(Number(p.price)),
+        }))
       : [],
   };
 }
@@ -67,6 +76,7 @@ export interface OnlineOrderInput {
 export interface SubmittedOrder {
   id: string;
   total: number;
+  items: OrderMessageItem[];
 }
 
 // Harga & total dihitung ulang oleh server; klien hanya mengirim id produk dan jumlah.
@@ -81,7 +91,22 @@ export async function submitOnlineOrder(
     p_items: items,
   });
   if (error) throw error;
-  const result = data as { id?: string; total?: number } | null;
+  const result = data as {
+    id?: string;
+    total?: number;
+    items?: Array<{ name?: unknown; price?: unknown; qty?: unknown }>;
+  } | null;
   if (!result?.id) throw new Error('Pesanan gagal dikirim. Coba lagi.');
-  return { id: result.id, total: Number(result.total ?? 0) };
+
+  const serverItems: OrderMessageItem[] = Array.isArray(result.items)
+    ? result.items
+        .map((entry) => ({
+          name: String(entry.name ?? ''),
+          price: Math.round(Number(entry.price ?? 0)),
+          qty: Math.max(1, Math.round(Number(entry.qty ?? 1))),
+        }))
+        .filter((entry) => entry.name !== '')
+    : [];
+
+  return { id: result.id, total: Number(result.total ?? 0), items: serverItems };
 }

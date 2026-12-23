@@ -15,12 +15,14 @@ import {
   isValidWhatsapp,
   normalizeSlug,
   normalizeWhatsapp,
+  safeHttpsUrl,
   type CatalogPaymentMethod,
 } from '@/features/catalog/catalogUtils';
-import { uploadQrisImage } from '@/features/products/productImage';
+import { deleteStoreImage, uploadQrisImage } from '@/features/products/productImage';
 import { describeError } from '@/lib/errors';
 
 export default function CatalogSection({ profile }: { profile: Profile }) {
+  const savedQrisUrl = safeHttpsUrl(profile.catalog_qris_url);
   const [enabled, setEnabled] = useState(profile.catalog_enabled);
   const [slug, setSlug] = useState(profile.slug ?? normalizeSlug(profile.store_name));
   const [whatsapp, setWhatsapp] = useState(profile.whatsapp ?? '');
@@ -28,7 +30,7 @@ export default function CatalogSection({ profile }: { profile: Profile }) {
   const [paymentMethods, setPaymentMethods] = useState<CatalogPaymentMethod[]>(
     profile.catalog_payment_methods.length > 0 ? profile.catalog_payment_methods : ['cash']
   );
-  const [qrisUrl, setQrisUrl] = useState<string | null>(profile.catalog_qris_url);
+  const [qrisUrl, setQrisUrl] = useState<string | null>(savedQrisUrl);
   const [transferInfo, setTransferInfo] = useState(profile.catalog_transfer_info ?? '');
   const [uploadingQris, setUploadingQris] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -61,8 +63,12 @@ export default function CatalogSection({ profile }: { profile: Profile }) {
     const result = await uploadQrisImage(profile.id, file);
     setUploadingQris(false);
 
-    if (result.ok) setQrisUrl(result.url);
-    else setError(result.error);
+    if (result.ok) {
+      if (qrisUrl && qrisUrl !== savedQrisUrl) void deleteStoreImage(qrisUrl);
+      setQrisUrl(result.url);
+    } else {
+      setError(result.error);
+    }
   };
 
   const submit = async (e: Event) => {
@@ -86,7 +92,12 @@ export default function CatalogSection({ profile }: { profile: Profile }) {
       setError('Nomor WhatsApp tidak valid (gunakan 8–16 digit angka).');
       return;
     }
+    if (paymentMethods.length === 0) {
+      setError('Pilih minimal 1 metode pembayaran yang diterima toko.');
+      return;
+    }
 
+    const cleanQrisUrl = safeHttpsUrl(qrisUrl);
     setSaving(true);
     try {
       await updateCatalogSettings(profile.id, {
@@ -95,9 +106,12 @@ export default function CatalogSection({ profile }: { profile: Profile }) {
         catalog_enabled: enabled,
         catalog_note: note.trim() || null,
         catalog_payment_methods: paymentMethods,
-        catalog_qris_url: qrisUrl,
+        catalog_qris_url: cleanQrisUrl,
         catalog_transfer_info: transferInfo.trim() || null,
       });
+      if (savedQrisUrl && savedQrisUrl !== cleanQrisUrl) {
+        void deleteStoreImage(savedQrisUrl);
+      }
       setSlug(normalizedSlug);
       setWhatsapp(normalizedWa);
       setSaved(true);

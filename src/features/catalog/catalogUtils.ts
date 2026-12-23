@@ -129,3 +129,26 @@ export function buildOrderWhatsappMessage(
 export function buildWhatsappUrl(whatsapp: string, message: string): string {
   return `https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}`;
 }
+
+// Tolak protokol berbahaya seperti javascript:, data:, atau http: sebelum dirender ke <img>/<a href>.
+export function safeHttpsUrl(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+// Ambil path objek di dalam bucket publik Supabase Storage dari public URL.
+export function extractStoragePath(url: string | null | undefined, bucket = 'product-images'): string | null {
+  const safe = safeHttpsUrl(url);
+  if (!safe) return null;
+  const marker = `/storage/v1/object/public/${bucket}/`;
+  const idx = safe.indexOf(marker);
+  if (idx === -1) return null;
+  const path = safe.slice(idx + marker.length).split(/[?#]/)[0];
+  return path ? decodeURIComponent(path) : null;
+}

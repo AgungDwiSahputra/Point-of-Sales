@@ -8,6 +8,7 @@ import Card from '@/components/ui/Card';
 import EmptyState from '@/components/ui/EmptyState';
 import FilterChips from '@/components/ui/FilterChips';
 import Spinner from '@/components/ui/Spinner';
+import { cartItemCount } from '@/features/cart/cartStore';
 import {
   buildWhatsappUrl,
   orderCode,
@@ -15,6 +16,7 @@ import {
 } from '@/features/catalog/catalogUtils';
 import { formatDateTime, formatRupiah } from '@/lib/format';
 import {
+  activeOnlineOrder,
   changeOnlineOrderStatus,
   onlineOrders,
   onlineOrdersError,
@@ -83,11 +85,14 @@ export default function OrdersPage({ storeId, storeName, onProcessOrder }: Order
   const orders = useStore(onlineOrders);
   const loading = useStore(onlineOrdersLoading);
   const loadError = useStore(onlineOrdersError);
+  const currentCartQty = useStore(cartItemCount);
+  const linkedOrder = useStore(activeOnlineOrder);
 
   const [tab, setTab] = useState<OnlineOrderStatus>('new');
   const [online, setOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmProcessId, setConfirmProcessId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -129,12 +134,37 @@ export default function OrdersPage({ storeId, storeName, onProcessOrder }: Order
     setRefreshing(false);
   };
 
-  const handleProcess = async (order: OnlineOrder) => {
+  const processPromptFor = (order: OnlineOrder): string | null => {
+    const hasOtherCart = currentCartQty > 0 && linkedOrder?.id !== order.id;
+    const alreadyInProgress = order.status === 'processing' || order.status === 'ready';
+    if (hasOtherCart && alreadyInProgress) {
+      return `Keranjang kasir masih berisi ${currentCartQty} item dan pesanan ini sudah diproses. Ganti isi keranjang?`;
+    }
+    if (hasOtherCart) {
+      return `Keranjang kasir masih berisi ${currentCartQty} item. Ganti keranjang dengan pesanan ini?`;
+    }
+    if (alreadyInProgress) {
+      return 'Pesanan ini sudah diproses (pastikan belum dibayar di perangkat lain). Muat ke keranjang kasir?';
+    }
+    return null;
+  };
+
+  const executeProcess = async (order: OnlineOrder) => {
+    setConfirmProcessId(null);
     setBusyId(order.id);
     setActionError(null);
     const err = await onProcessOrder(order);
     if (err) setActionError(err);
     setBusyId(null);
+  };
+
+  const handleProcessClick = (order: OnlineOrder) => {
+    if (processPromptFor(order)) {
+      setConfirmCancelId(null);
+      setConfirmProcessId(order.id);
+      return;
+    }
+    void executeProcess(order);
   };
 
   const handleStatusChange = async (orderId: string, nextStatus: OnlineOrderStatus) => {
@@ -143,6 +173,7 @@ export default function OrdersPage({ storeId, storeName, onProcessOrder }: Order
     const res = await changeOnlineOrderStatus(orderId, nextStatus);
     if (!res.ok) setActionError(res.error ?? 'Gagal mengubah status pesanan.');
     setConfirmCancelId(null);
+    setConfirmProcessId(null);
     setBusyId(null);
   };
 
@@ -184,11 +215,17 @@ export default function OrdersPage({ storeId, storeName, onProcessOrder }: Order
                 order={order}
                 storeName={storeName}
                 busy={busyId === order.id}
+                processPrompt={confirmProcessId === order.id ? processPromptFor(order) : null}
                 confirmingCancel={confirmCancelId === order.id}
-                onProcess={() => handleProcess(order)}
+                onProcess={() => handleProcessClick(order)}
+                onAbortProcess={() => setConfirmProcessId(null)}
+                onConfirmProcess={() => void executeProcess(order)}
                 onMarkReady={() => handleStatusChange(order.id, 'ready')}
                 onMarkDone={() => handleStatusChange(order.id, 'done')}
-                onAskCancel={() => setConfirmCancelId(order.id)}
+                onAskCancel={() => {
+                  setConfirmProcessId(null);
+                  setConfirmCancelId(order.id);
+                }}
                 onAbortCancel={() => setConfirmCancelId(null)}
                 onConfirmCancel={() => handleStatusChange(order.id, 'cancelled')}
               />
@@ -204,8 +241,11 @@ interface OrderCardProps {
   order: OnlineOrder;
   storeName: string;
   busy: boolean;
+  processPrompt: string | null;
   confirmingCancel: boolean;
   onProcess: () => void;
+  onAbortProcess: () => void;
+  onConfirmProcess: () => void;
   onMarkReady: () => void;
   onMarkDone: () => void;
   onAskCancel: () => void;
@@ -217,8 +257,11 @@ function OrderCard({
   order,
   storeName,
   busy,
+  processPrompt,
   confirmingCancel,
   onProcess,
+  onAbortProcess,
+  onConfirmProcess,
   onMarkReady,
   onMarkDone,
   onAskCancel,
@@ -268,6 +311,20 @@ function OrderCard({
 
       {order.status === 'done' && order.transaction_id && (
         <p class="text-xs text-brand">Sudah tercatat sebagai transaksi kasir.</p>
+      )}
+
+      {processPrompt && (
+        <div class="flex flex-col gap-2 rounded-xl border border-warning-line bg-warning-bg px-3 py-2.5">
+          <p class="text-xs font-medium text-warning">{processPrompt}</p>
+          <div class="flex justify-end gap-1.5">
+            <Button variant="ghost" size="sm" disabled={busy} onClick={onAbortProcess}>
+              Batal
+            </Button>
+            <Button size="sm" disabled={busy} onClick={onConfirmProcess}>
+              Ya, Muat ke Kasir
+            </Button>
+          </div>
+        </div>
       )}
 
       <div class="flex flex-wrap gap-2 pt-1">
