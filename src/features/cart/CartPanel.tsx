@@ -5,6 +5,8 @@ import Alert from '@/components/ui/Alert';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import type { Profile } from '@/features/auth/profile';
+import { paymentMethodLabel } from '@/features/catalog/catalogUtils';
+import { activeOnlineOrder, setActiveOnlineOrder } from '@/features/orders/onlineOrdersStore';
 import type { CartItem } from '@/lib/db';
 import { formatRupiah } from '@/lib/format';
 import Adjustments from './Adjustments';
@@ -33,6 +35,7 @@ export default function CartPanel({ profile, onFinished }: CartPanelProps) {
   const method = useStore(paymentMethod);
   const received = useStore(cashReceived);
   const finished = useStore(lastTransaction);
+  const linkedOrder = useStore(activeOnlineOrder);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const checkoutInFlight = useRef(false);
@@ -67,6 +70,38 @@ export default function CartPanel({ profile, onFinished }: CartPanelProps) {
 
   return (
     <div class="flex flex-col gap-4">
+      {linkedOrder && (
+        <div class="flex flex-col gap-2">
+          <div class="flex items-start justify-between gap-2 rounded-xl border border-brand/30 bg-accent-tint px-3 py-2.5 text-xs">
+            <div class="min-w-0">
+              <p class="font-semibold text-brand">
+                Pesanan {linkedOrder.code} · {linkedOrder.customerName}
+              </p>
+              <p class="text-ink-muted">
+                Pilihan pembeli: {paymentMethodLabel(linkedOrder.paymentMethod)}
+                {linkedOrder.paymentMethod === 'transfer' && ' (cek bukti transfer dulu)'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveOnlineOrder(null)}
+              class="shrink-0 rounded-lg px-2 py-1 font-semibold text-brand hover:bg-surface/60"
+            >
+              Lepas
+            </button>
+          </div>
+          {linkedOrder.warnings.length > 0 && (
+            <Alert tone="warning">
+              <ul class="list-disc space-y-0.5 pl-4">
+                {linkedOrder.warnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            </Alert>
+          )}
+        </div>
+      )}
+
       <ul class="flex flex-col divide-y divide-line">
         {items.map((item) => (
           <CartRow key={item.product_id} item={item} />

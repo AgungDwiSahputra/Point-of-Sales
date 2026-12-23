@@ -7,6 +7,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import SearchInput from '@/components/ui/SearchInput';
 import Sheet from '@/components/ui/Sheet';
 import { storeOwnerId, type Profile } from '@/features/auth/profile';
+import { activeOnlineOrder } from '@/features/orders/onlineOrdersStore';
 import { tryAutoReconnect } from '@/features/printer/printer';
 import { searchProducts } from '@/features/products/search';
 import { useProducts } from '@/features/products/useProducts';
@@ -22,8 +23,8 @@ export default function CashierPage({ profile }: { profile: Profile }) {
   const itemCount = useStore(cartItemCount);
   const { total } = useStore(cartTotals);
   const [query, setQuery] = useState('');
-  const [cartOpen, setCartOpen] = useState(false);
   const sideBySide = useMediaQuery('(min-width: 768px)');
+  const [cartOpen, setCartOpen] = useState(() => !sideBySide && activeOnlineOrder.get() !== null);
 
   useEffect(() => {
     void loadCart();

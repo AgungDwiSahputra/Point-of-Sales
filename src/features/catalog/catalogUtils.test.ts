@@ -8,6 +8,7 @@ import {
   isValidWhatsapp,
   normalizeSlug,
   normalizeWhatsapp,
+  orderCode,
   paymentMethodLabel,
   sanitizePaymentMethods,
 } from './catalogUtils';
@@ -52,21 +53,31 @@ describe('catalogUtils', () => {
     expect(paymentMethodLabel('transfer')).toBe('Transfer / E-Wallet');
   });
 
-  it('menyusun pesan pesanan WhatsApp beserta metode bayar, total, dan info pembeli', () => {
+  it('membentuk kode pesanan pendek dan menyertakannya pada pesan WA', () => {
+    expect(orderCode('3fa9c210-0000-4000-8000-000000000001')).toBe('#3FA9C2');
+
     const msg = buildOrderWhatsappMessage(
       'Dapur Bunda',
       [
         { name: 'Nasi Uduk', price: 12000, qty: 2 },
         { name: 'Es Teh', price: 5000, qty: 1 },
       ],
-      { name: 'Rina', address: 'Blok C2/15', note: 'tanpa sambal', paymentMethod: 'transfer' }
+      {
+        name: 'Rina',
+        phone: '08123456789',
+        address: 'Blok C2/15',
+        note: 'tanpa sambal',
+        paymentMethod: 'transfer',
+        orderCode: '#3FA9C2',
+      }
     );
-    expect(msg).toContain('Halo *Dapur Bunda*');
+    expect(msg).toContain('Halo *Dapur Bunda*, saya sudah kirim pesanan *#3FA9C2* lewat katalog:');
     expect(msg).toContain('2x Nasi Uduk');
     expect(msg).toContain('1x Es Teh');
     expect(msg).toContain('29.000');
     expect(msg).toContain('Pembayaran: Transfer / E-Wallet');
     expect(msg).toContain('Nama: Rina');
+    expect(msg).toContain('No. HP: 08123456789');
     expect(msg).toContain('Alamat/Blok: Blok C2/15');
     expect(msg).toContain('Catatan: tanpa sambal');
 

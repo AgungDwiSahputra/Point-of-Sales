@@ -27,10 +27,19 @@ import { formatRupiah } from '@/lib/format';
 import {
   buildOrderWhatsappMessage,
   buildWhatsappUrl,
+  isValidWhatsapp,
+  normalizeWhatsapp,
+  orderCode,
   paymentMethodLabel,
   type CatalogPaymentMethod,
 } from './catalogUtils';
-import { fetchPublicCatalog, type PublicCatalog, type PublicProduct, type StockStatus } from './publicCatalogApi';
+import {
+  fetchPublicCatalog,
+  submitOnlineOrder,
+  type PublicCatalog,
+  type PublicProduct,
+  type StockStatus,
+} from './publicCatalogApi';
 
 type CartMap = Record<string, number>;
 
@@ -54,16 +63,30 @@ function readCart(slug: string): CartMap {
   }
 }
 
-function readCustomer(): { name: string; address: string } {
+interface SavedCustomer {
+  name: string;
+  phone: string;
+  address: string;
+}
+
+function readCustomer(): SavedCustomer {
   try {
     const raw = JSON.parse(localStorage.getItem(CUSTOMER_STORAGE_KEY) ?? '{}');
     return {
       name: typeof raw?.name === 'string' ? raw.name : '',
+      phone: typeof raw?.phone === 'string' ? raw.phone : '',
       address: typeof raw?.address === 'string' ? raw.address : '',
     };
   } catch {
-    return { name: '', address: '' };
+    return { name: '', phone: '', address: '' };
   }
+}
+
+interface SubmittedOrderView {
+  code: string;
+  total: number;
+  paymentMethod?: CatalogPaymentMethod;
+  whatsappMessage: string;
 }
 
 export default function PublicCatalog() {
@@ -77,11 +100,15 @@ export default function PublicCatalog() {
 
   const initialCustomer = useMemo(readCustomer, []);
   const [customerName, setCustomerName] = useState(initialCustomer.name);
+  const [customerPhone, setCustomerPhone] = useState(initialCustomer.phone);
   const [customerAddress, setCustomerAddress] = useState(initialCustomer.address);
   const [customerNote, setCustomerNote] = useState('');
   const [selectedPayment, setSelectedPayment] = useState<CatalogPaymentMethod | undefined>(undefined);
   const [copiedOrder, setCopiedOrder] = useState(false);
   const [copiedTransfer, setCopiedTransfer] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<SubmittedOrderView | null>(null);
 
   useEffect(() => {
     if (!slug) return;
@@ -165,33 +192,85 @@ export default function PublicCatalog() {
     try {
       localStorage.setItem(
         CUSTOMER_STORAGE_KEY,
-        JSON.stringify({ name: customerName.trim(), address: customerAddress.trim() })
+        JSON.stringify({ name: customerName.trim(), phone: customerPhone.trim(), address: customerAddress.trim() })
       );
     } catch {
       // Abaikan jika storage tidak tersedia.
     }
   };
 
-  const buildOrderMessage = () => {
+  const buildOrderMessage = (code?: string) => {
     if (!catalog) return '';
     return buildOrderWhatsappMessage(
       catalog.store.name,
       cartItems.map(({ product, qty }) => ({ name: product.name, price: product.price, qty })),
       {
         name: customerName,
+        phone: customerPhone,
         address: customerAddress,
         note: customerNote,
         paymentMethod: selectedPayment,
+        orderCode: code,
       }
     );
   };
 
-  const sendToWhatsapp = (e: Event) => {
-    e.preventDefault();
+  const sendToWhatsapp = () => {
     if (!catalog?.store.whatsapp || cartItems.length === 0) return;
     persistCustomer();
     const url = buildWhatsappUrl(catalog.store.whatsapp, buildOrderMessage());
     window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const submitOrder = async (e: Event) => {
+    e.preventDefault();
+    if (!catalog || cartItems.length === 0 || submitting) return;
+    setSubmitError(null);
+
+    const phone = normalizeWhatsapp(customerPhone);
+    if (!customerName.trim()) {
+      setSubmitError('Nama pemesan wajib diisi.');
+      return;
+    }
+    if (!isValidWhatsapp(phone)) {
+      setSubmitError('Nomor WhatsApp tidak valid. Contoh: 0812 3456 7890.');
+      return;
+    }
+
+    persistCustomer();
+    setSubmitting(true);
+    try {
+      const result = await submitOnlineOrder(
+        catalog.store.slug,
+        {
+          name: customerName.trim(),
+          phone,
+          address: customerAddress.trim() || undefined,
+          note: customerNote.trim() || undefined,
+          payment_method: selectedPayment,
+        },
+        cartItems.map(({ product, qty }) => ({ product_id: product.id, qty }))
+      );
+      const code = orderCode(result.id);
+      setSubmitted({
+        code,
+        total: result.total,
+        paymentMethod: selectedPayment,
+        whatsappMessage: buildOrderMessage(code),
+      });
+      setCart({});
+      setCustomerNote('');
+    } catch (err) {
+      setSubmitError(describeError(err, 'Pesanan gagal dikirim. Coba lagi.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const closeSheet = () => {
+    setCheckoutOpen(false);
+    setSubmitted(null);
+    setSubmitError(null);
   };
 
   const copyOrderMessage = async () => {
@@ -353,11 +432,56 @@ export default function PublicCatalog() {
       )}
 
       {/* Sheet Konfirmasi & Kirim ke WhatsApp */}
-      <Sheet open={checkoutOpen} title="Ringkasan Pesanan" onClose={() => setCheckoutOpen(false)}>
-        {cartItems.length === 0 ? (
+      <Sheet
+        open={checkoutOpen}
+        title={submitted ? 'Pesanan Terkirim' : 'Ringkasan Pesanan'}
+        onClose={closeSheet}
+      >
+        {submitted ? (
+          <div class="flex flex-col items-center gap-4 text-center">
+            <div class="grid size-14 place-items-center rounded-full bg-accent-tint text-brand">
+              <CheckIcon class="size-7" />
+            </div>
+            <div class="space-y-1">
+              <p class="text-sm text-ink-muted">Kode pesanan Anda</p>
+              <p class="text-2xl font-bold tracking-wider text-ink">{submitted.code}</p>
+              <p class="text-sm tabular-nums text-ink-muted">
+                Total <span class="font-semibold text-ink">{formatRupiah(submitted.total)}</span>
+                {submitted.paymentMethod && <> · {paymentMethodLabel(submitted.paymentMethod)}</>}
+              </p>
+            </div>
+            <p class="text-sm leading-relaxed text-ink-muted">
+              Pesanan sudah masuk ke kasir {catalog.store.name}.
+              {submitted.paymentMethod === 'qris' || submitted.paymentMethod === 'transfer'
+                ? ' Kirim bukti pembayaran lewat WhatsApp agar segera diproses.'
+                : ' Konfirmasi lewat WhatsApp agar penjual lebih cepat memprosesnya.'}
+            </p>
+            <div class="flex w-full flex-col gap-2">
+              {catalog.store.whatsapp && (
+                <Button
+                  size="lg"
+                  class="w-full"
+                  onClick={() =>
+                    window.open(
+                      buildWhatsappUrl(catalog.store.whatsapp!, submitted.whatsappMessage),
+                      '_blank',
+                      'noopener,noreferrer'
+                    )
+                  }
+                >
+                  <ExternalLinkIcon class="size-4" />
+                  Konfirmasi via WhatsApp
+                </Button>
+              )}
+              <Button variant="outline" class="w-full" onClick={closeSheet}>
+                Selesai
+              </Button>
+            </div>
+          </div>
+        ) : cartItems.length === 0 ? (
           <EmptyState icon={ShoppingBagIcon} title="Keranjang kosong" description="Pilih produk terlebih dahulu." />
         ) : (
-          <form class="flex flex-col gap-4" onSubmit={sendToWhatsapp}>
+          <form class="flex flex-col gap-4" onSubmit={submitOrder}>
             <ul class="divide-y divide-line rounded-xl border border-line bg-surface-alt">
               {cartItems.map(({ product, qty }) => (
                 <li key={product.id} class="flex items-center justify-between gap-3 p-3">
@@ -475,6 +599,16 @@ export default function PublicCatalog() {
               value={customerName}
               onValue={setCustomerName}
               placeholder="mis. Ibu Rina"
+              maxLength={80}
+            />
+            <TextField
+              label="Nomor WhatsApp"
+              required
+              type="tel"
+              inputMode="tel"
+              value={customerPhone}
+              onValue={setCustomerPhone}
+              placeholder="mis. 0812 3456 7890"
             />
             <TextField
               label="Blok / alamat rumah"
@@ -494,10 +628,17 @@ export default function PublicCatalog() {
               />
             </label>
 
+            {submitError && <Alert tone="error">{submitError}</Alert>}
+
             <div class="flex flex-col gap-2">
-              {catalog.store.whatsapp && (
-                <Button type="submit" size="lg" class="w-full">
-                  Pesan via WhatsApp
+              <Button type="submit" size="lg" class="w-full" disabled={submitting}>
+                <ShoppingBagIcon class="size-5" />
+                {submitting ? 'Mengirim...' : 'Kirim Pesanan'}
+              </Button>
+              {submitError && catalog.store.whatsapp && (
+                <Button variant="secondary" size="md" class="w-full" onClick={sendToWhatsapp}>
+                  <ExternalLinkIcon class="size-4" />
+                  Pesan via WhatsApp saja
                 </Button>
               )}
               <Button variant="outline" size="md" class="w-full" onClick={copyOrderMessage}>

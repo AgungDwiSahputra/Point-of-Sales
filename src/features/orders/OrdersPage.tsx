@@ -1,0 +1,296 @@
+import { useStore } from '@nanostores/preact';
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { CheckIcon, ExternalLinkIcon, ReceiptIcon, ShoppingBagIcon } from '@/components/icons';
+import Alert from '@/components/ui/Alert';
+import Badge from '@/components/ui/Badge';
+import Button from '@/components/ui/Button';
+import Card from '@/components/ui/Card';
+import EmptyState from '@/components/ui/EmptyState';
+import FilterChips from '@/components/ui/FilterChips';
+import Spinner from '@/components/ui/Spinner';
+import {
+  buildWhatsappUrl,
+  orderCode,
+  paymentMethodLabel,
+} from '@/features/catalog/catalogUtils';
+import { formatDateTime, formatRupiah } from '@/lib/format';
+import {
+  changeOnlineOrderStatus,
+  onlineOrders,
+  onlineOrdersError,
+  onlineOrdersLoading,
+  refreshOnlineOrders,
+} from './onlineOrdersStore';
+import {
+  buildSellerWhatsappMessage,
+  type OnlineOrder,
+  type OnlineOrderStatus,
+} from './ordersApi';
+
+interface OrdersPageProps {
+  storeId: string;
+  storeName: string;
+  onProcessOrder: (order: OnlineOrder) => Promise<string | null>;
+}
+
+const STATUS_META: Record<
+  OnlineOrderStatus,
+  { label: string; tone: 'warning' | 'info' | 'brand' | 'neutral'; emptyTitle: string; emptyDesc: string }
+> = {
+  new: {
+    label: 'Baru',
+    tone: 'warning',
+    emptyTitle: 'Belum ada pesanan baru',
+    emptyDesc: 'Pesanan dari katalog online akan muncul otomatis di sini saat perangkat online.',
+  },
+  processing: {
+    label: 'Diproses',
+    tone: 'info',
+    emptyTitle: 'Tidak ada pesanan yang sedang diproses',
+    emptyDesc: 'Pilih "Proses ke Kasir" pada pesanan baru untuk mulai menyiapkan transaksi.',
+  },
+  done: {
+    label: 'Selesai',
+    tone: 'brand',
+    emptyTitle: 'Belum ada pesanan selesai',
+    emptyDesc: 'Pesanan yang sudah dibayar di kasir atau ditandai selesai akan tampil di sini.',
+  },
+  cancelled: {
+    label: 'Batal',
+    tone: 'neutral',
+    emptyTitle: 'Tidak ada pesanan batal',
+    emptyDesc: 'Pesanan yang dibatalkan akan tampil di tab ini.',
+  },
+};
+
+export default function OrdersPage({ storeId, storeName, onProcessOrder }: OrdersPageProps) {
+  const orders = useStore(onlineOrders);
+  const loading = useStore(onlineOrdersLoading);
+  const loadError = useStore(onlineOrdersError);
+
+  const [tab, setTab] = useState<OnlineOrderStatus>('new');
+  const [online, setOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncOnline = () => setOnline(navigator.onLine);
+    window.addEventListener('online', syncOnline);
+    window.addEventListener('offline', syncOnline);
+    return () => {
+      window.removeEventListener('online', syncOnline);
+      window.removeEventListener('offline', syncOnline);
+    };
+  }, []);
+
+  const counts = useMemo(() => {
+    const map: Record<OnlineOrderStatus, number> = { new: 0, processing: 0, done: 0, cancelled: 0 };
+    for (const order of orders) map[order.status] += 1;
+    return map;
+  }, [orders]);
+
+  const filterOptions = useMemo(
+    () =>
+      (['new', 'processing', 'done', 'cancelled'] as const).map((status) => {
+        const count = counts[status];
+        const showCount = (status === 'new' || status === 'processing') && count > 0;
+        return {
+          key: status,
+          label: showCount ? `${STATUS_META[status].label} (${count})` : STATUS_META[status].label,
+        };
+      }),
+    [counts]
+  );
+
+  const visibleOrders = useMemo(() => orders.filter((order) => order.status === tab), [orders, tab]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    setActionError(null);
+    await refreshOnlineOrders(storeId, { silent: true });
+    setRefreshing(false);
+  };
+
+  const handleProcess = async (order: OnlineOrder) => {
+    setBusyId(order.id);
+    setActionError(null);
+    const err = await onProcessOrder(order);
+    if (err) setActionError(err);
+    setBusyId(null);
+  };
+
+  const handleStatusChange = async (orderId: string, nextStatus: OnlineOrderStatus) => {
+    setBusyId(orderId);
+    setActionError(null);
+    const res = await changeOnlineOrderStatus(orderId, nextStatus);
+    if (!res.ok) setActionError(res.error ?? 'Gagal mengubah status pesanan.');
+    setConfirmCancelId(null);
+    setBusyId(null);
+  };
+
+  return (
+    <div class="flex flex-col gap-4">
+      {!online && (
+        <Alert tone="warning">
+          Daftar pesanan online membutuhkan koneksi internet. Pesanan baru akan tampil saat perangkat kembali online.
+        </Alert>
+      )}
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <FilterChips label="Filter status pesanan" options={filterOptions} value={tab} onChange={setTab} />
+        <Button variant="outline" size="sm" disabled={!online || refreshing} onClick={handleRefresh}>
+          {refreshing ? 'Memuat...' : 'Muat ulang'}
+        </Button>
+      </div>
+
+      {loadError && <Alert tone="error">{loadError}</Alert>}
+      {actionError && <Alert tone="error">{actionError}</Alert>}
+
+      {loading && orders.length === 0 ? (
+        <Card>
+          <Spinner label="Memuat pesanan..." />
+        </Card>
+      ) : visibleOrders.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={ReceiptIcon}
+            title={STATUS_META[tab].emptyTitle}
+            description={STATUS_META[tab].emptyDesc}
+          />
+        </Card>
+      ) : (
+        <ul class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {visibleOrders.map((order) => (
+            <li key={order.id}>
+              <OrderCard
+                order={order}
+                storeName={storeName}
+                busy={busyId === order.id}
+                confirmingCancel={confirmCancelId === order.id}
+                onProcess={() => handleProcess(order)}
+                onMarkDone={() => handleStatusChange(order.id, 'done')}
+                onAskCancel={() => setConfirmCancelId(order.id)}
+                onAbortCancel={() => setConfirmCancelId(null)}
+                onConfirmCancel={() => handleStatusChange(order.id, 'cancelled')}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+interface OrderCardProps {
+  order: OnlineOrder;
+  storeName: string;
+  busy: boolean;
+  confirmingCancel: boolean;
+  onProcess: () => void;
+  onMarkDone: () => void;
+  onAskCancel: () => void;
+  onAbortCancel: () => void;
+  onConfirmCancel: () => void;
+}
+
+function OrderCard({
+  order,
+  storeName,
+  busy,
+  confirmingCancel,
+  onProcess,
+  onMarkDone,
+  onAskCancel,
+  onAbortCancel,
+  onConfirmCancel,
+}: OrderCardProps) {
+  const code = orderCode(order.id);
+  const meta = STATUS_META[order.status];
+  const isOpen = order.status === 'new' || order.status === 'processing';
+  const waUrl = buildWhatsappUrl(order.customer_phone, buildSellerWhatsappMessage(storeName, order));
+
+  return (
+    <Card class="flex flex-col gap-3 p-4">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-bold tracking-wide text-ink">{code}</span>
+            <Badge tone={meta.tone}>{meta.label}</Badge>
+            <Badge tone="neutral">{paymentMethodLabel(order.payment_method)}</Badge>
+          </div>
+          <p class="mt-1 text-xs text-ink-muted">{formatDateTime(order.created_at)}</p>
+        </div>
+        <p class="text-base font-bold tabular-nums text-brand">{formatRupiah(order.total_amount)}</p>
+      </div>
+
+      <div class="rounded-xl border border-line bg-surface-alt px-3 py-2.5 text-sm">
+        <p class="font-semibold text-ink">{order.customer_name}</p>
+        <p class="text-xs text-ink-muted">{order.customer_phone}</p>
+        {order.customer_address && <p class="mt-1 text-xs text-ink">{order.customer_address}</p>}
+        {order.note && <p class="mt-1 text-xs italic text-ink-muted">Catatan: {order.note}</p>}
+      </div>
+
+      <ul class="divide-y divide-line text-sm">
+        {order.items.map((item) => (
+          <li key={`${order.id}-${item.product_id}`} class="flex items-center justify-between gap-2 py-1.5">
+            <span class="min-w-0 truncate text-ink">
+              <span class="font-semibold tabular-nums">{item.qty}×</span> {item.name}
+            </span>
+            <span class="shrink-0 tabular-nums text-ink-muted">{formatRupiah(item.price * item.qty)}</span>
+          </li>
+        ))}
+      </ul>
+
+      {order.status === 'done' && order.transaction_id && (
+        <p class="text-xs text-brand">Sudah tercatat sebagai transaksi kasir.</p>
+      )}
+
+      <div class="flex flex-wrap gap-2 pt-1">
+        {isOpen && (
+          <Button size="sm" disabled={busy} onClick={onProcess} class="flex-1">
+            <ShoppingBagIcon class="size-4" />
+            {busy ? 'Memuat...' : 'Proses ke Kasir'}
+          </Button>
+        )}
+
+        <a
+          href={waUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-tag-gray-fg transition hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/25"
+        >
+          <ExternalLinkIcon class="size-4" />
+          Hubungi via WA
+        </a>
+
+        {order.status === 'processing' && (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onMarkDone}>
+            <CheckIcon class="size-4" />
+            Tandai Selesai
+          </Button>
+        )}
+
+        {isOpen &&
+          (confirmingCancel ? (
+            <div class="flex w-full items-center justify-between gap-2 rounded-xl border border-danger-line bg-danger-bg px-3 py-2">
+              <span class="text-xs font-medium text-danger">Batalkan pesanan ini?</span>
+              <div class="flex gap-1.5">
+                <Button variant="ghost" size="sm" disabled={busy} onClick={onAbortCancel}>
+                  Tidak
+                </Button>
+                <Button variant="danger" size="sm" disabled={busy} onClick={onConfirmCancel}>
+                  Ya, Batalkan
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button variant="dangerOutline" size="sm" disabled={busy} onClick={onAskCancel}>
+              Batalkan
+            </Button>
+          ))}
+      </div>
+    </Card>
+  );
+}

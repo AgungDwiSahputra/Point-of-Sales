@@ -55,3 +55,33 @@ export async function fetchPublicCatalog(slug: string): Promise<PublicCatalog | 
       : [],
   };
 }
+
+export interface OnlineOrderInput {
+  name: string;
+  phone: string;
+  address?: string;
+  note?: string;
+  payment_method?: CatalogPaymentMethod;
+}
+
+export interface SubmittedOrder {
+  id: string;
+  total: number;
+}
+
+// Harga & total dihitung ulang oleh server; klien hanya mengirim id produk dan jumlah.
+export async function submitOnlineOrder(
+  slug: string,
+  customer: OnlineOrderInput,
+  items: ReadonlyArray<{ product_id: string; qty: number }>
+): Promise<SubmittedOrder> {
+  const { data, error } = await supabase.rpc('submit_online_order', {
+    p_slug: slug,
+    p_customer: customer,
+    p_items: items,
+  });
+  if (error) throw error;
+  const result = data as { id?: string; total?: number } | null;
+  if (!result?.id) throw new Error('Pesanan gagal dikirim. Coba lagi.');
+  return { id: result.id, total: Number(result.total ?? 0) };
+}

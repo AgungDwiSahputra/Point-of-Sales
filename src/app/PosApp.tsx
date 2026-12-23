@@ -9,6 +9,14 @@ import OnboardingForm from '@/features/auth/OnboardingForm';
 import { clearProfile, loadProfile, profileState, storeOwnerId, type Profile } from '@/features/auth/profile';
 import { currentUser, sessionLoading, signOut } from '@/features/auth/session';
 import CashierPage from '@/features/cart/CashierPage';
+import { loadOrderIntoCart } from '@/features/cart/cartStore';
+import {
+  changeOnlineOrderStatus,
+  newOrderCount,
+  startOnlineOrdersSync,
+} from '@/features/orders/onlineOrdersStore';
+import type { OnlineOrder } from '@/features/orders/ordersApi';
+import OrdersPage from '@/features/orders/OrdersPage';
 import { refreshCatalog } from '@/features/products/productCache';
 import ProductsPage from '@/features/products/ProductsPage';
 import ReportsPage from '@/features/reports/ReportsPage';
@@ -61,11 +69,13 @@ export default function PosApp() {
 function AuthenticatedApp({ profile }: { profile: Profile }) {
   const [view, setView] = useState<View>('kasir');
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const unreadOrders = useStore(newOrderCount);
   const userId = profile.id;
   const storeId = storeOwnerId(profile);
 
   useEffect(() => {
-    const stop = startSyncEngine({ userId, storeId });
+    const stopSync = startSyncEngine({ userId, storeId });
+    const stopOrders = startOnlineOrdersSync(storeId);
     const refresh = async () => setCatalogError(await refreshCatalog(storeId));
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') void refresh();
@@ -75,16 +85,30 @@ function AuthenticatedApp({ profile }: { profile: Profile }) {
     window.addEventListener('online', refresh);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
-      stop();
+      stopSync();
+      stopOrders();
       window.removeEventListener('online', refresh);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
   }, [userId, storeId]);
 
+  const handleProcessOrder = async (order: OnlineOrder): Promise<string | null> => {
+    const result = await loadOrderIntoCart(order, storeId);
+    if (!result.ok) return result.error ?? 'Gagal memuat pesanan ke keranjang.';
+
+    if (order.status === 'new') {
+      void changeOnlineOrderStatus(order.id, 'processing');
+    }
+    setView('kasir');
+    window.scrollTo(0, 0);
+    return null;
+  };
+
   return (
     <AppShell
       profile={profile}
       view={view}
+      badges={{ pesanan: unreadOrders }}
       onViewChange={(next) => {
         setView(next);
         window.scrollTo(0, 0);
@@ -98,6 +122,9 @@ function AuthenticatedApp({ profile }: { profile: Profile }) {
       )}
 
       {view === 'kasir' && <CashierPage profile={profile} />}
+      {view === 'pesanan' && (
+        <OrdersPage storeId={storeId} storeName={profile.store_name} onProcessOrder={handleProcessOrder} />
+      )}
       {view === 'produk' && <ProductsPage storeId={storeId} />}
       {view === 'laporan' && (
         <ReportsPage storeId={storeId} store={{ name: profile.store_name, address: profile.address }} />

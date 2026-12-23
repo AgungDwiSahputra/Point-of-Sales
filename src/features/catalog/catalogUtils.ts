@@ -86,9 +86,16 @@ export interface OrderMessageItem {
 
 export interface OrderCustomerInfo {
   name: string;
+  phone?: string;
   address?: string;
   note?: string;
   paymentMethod?: CatalogPaymentMethod;
+  orderCode?: string;
+}
+
+// Kode pendek yang mudah disebut/dicocokkan pembeli & kasir, mis. "#3FA9C2".
+export function orderCode(orderId: string): string {
+  return `#${orderId.replace(/-/g, '').slice(0, 6).toUpperCase()}`;
 }
 
 export function buildOrderWhatsappMessage(
@@ -98,7 +105,9 @@ export function buildOrderWhatsappMessage(
 ): string {
   const total = items.reduce((sum, item) => sum + item.price * item.qty, 0);
   const lines = [
-    `Halo *${storeName}*, saya mau pesan:`,
+    customer.orderCode
+      ? `Halo *${storeName}*, saya sudah kirim pesanan *${customer.orderCode}* lewat katalog:`
+      : `Halo *${storeName}*, saya mau pesan:`,
     ...items.map((item) => `• ${item.qty}x ${item.name} — ${formatRupiah(item.price * item.qty)}`),
     '',
     `*Total: ${formatRupiah(total)}*`,
@@ -107,6 +116,7 @@ export function buildOrderWhatsappMessage(
   const details: string[] = [];
   if (customer.paymentMethod) details.push(`Pembayaran: ${paymentMethodLabel(customer.paymentMethod)}`);
   if (customer.name.trim()) details.push(`Nama: ${customer.name.trim()}`);
+  if (customer.phone?.trim()) details.push(`No. HP: ${customer.phone.trim()}`);
   if (customer.address?.trim()) details.push(`Alamat/Blok: ${customer.address.trim()}`);
   if (customer.note?.trim()) details.push(`Catatan: ${customer.note.trim()}`);
   if (details.length > 0) {

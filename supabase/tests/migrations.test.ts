@@ -305,3 +305,99 @@ describe('katalog publik', () => {
     ).rejects.toThrow(/unique|duplicate/);
   });
 });
+
+describe('pesanan online', () => {
+  const OTHER = 'dddddddd-0000-4000-8000-000000000099';
+
+  async function enableCatalog(methods = "array['cash', 'qris']"): Promise<void> {
+    await as(
+      OWNER_A,
+      `update profiles set slug = 'toko-a', catalog_enabled = true, catalog_payment_methods = ${methods}
+       where id = '${OWNER_A}'`
+    );
+  }
+
+  async function submit(
+    customer: Record<string, unknown> = {},
+    items: unknown = [{ product_id: PRODUCT, qty: 2 }],
+    slug = 'toko-a'
+  ): Promise<{ id: string; total: number }> {
+    const [{ data }] = await asAnon<{ data: { id: string; total: number } }>(
+      'select submit_online_order($1, $2::jsonb, $3::jsonb) as data',
+      [slug, JSON.stringify({ name: 'Budi', phone: '0812-3456-789', payment_method: 'qris', ...customer }), JSON.stringify(items)]
+    );
+    return data;
+  }
+
+  it('anon bisa mengirim pesanan dengan harga dari database, tanpa memotong stok', async () => {
+    await enableCatalog();
+    const result = await submit({}, [
+      { product_id: PRODUCT, qty: 1, price: 1 },
+      { product_id: PRODUCT, qty: 1 },
+      { product_id: PRODUCT_2, qty: 1 },
+    ]);
+    expect(result.total).toBe(13_000);
+
+    const rows = await as<{ customer_phone: string; payment_method: string; status: string; items: unknown[] }>(
+      OWNER_A,
+      'select customer_phone, payment_method, status, items from online_orders'
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ customer_phone: '628123456789', payment_method: 'qris', status: 'new' });
+    expect(rows[0].items).toHaveLength(2);
+    expect(await stock()).toBe(10);
+  });
+
+  it('menolak katalog nonaktif, produk tersembunyi/milik toko lain, qty & data tidak valid', async () => {
+    await expect(submit()).rejects.toThrow(/tidak ditemukan/);
+    await enableCatalog();
+
+    await db.exec(`
+      insert into products (id, user_id, name, price, stock) values ('${OTHER}', '${OWNER_B}', 'Milik B', 1000, 5);
+      update products set show_in_catalog = false where id = '${PRODUCT_2}';
+    `);
+    await expect(submit({}, [{ product_id: PRODUCT_2, qty: 1 }])).rejects.toThrow(/tidak tersedia/);
+    await expect(submit({}, [{ product_id: OTHER, qty: 1 }])).rejects.toThrow(/tidak tersedia/);
+    await expect(submit({}, [{ product_id: PRODUCT, qty: 0 }])).rejects.toThrow(/tidak valid/);
+    await expect(submit({}, [{ product_id: PRODUCT, qty: 1.5 }])).rejects.toThrow(/tidak valid/);
+    await expect(submit({}, [{ product_id: PRODUCT, qty: 11 }])).rejects.toThrow(/Stok Kopi/);
+    await expect(submit({}, [])).rejects.toThrow(/1 sampai 30/);
+    await expect(submit({ name: ' ' })).rejects.toThrow(/Nama/);
+    await expect(submit({ phone: '123' })).rejects.toThrow(/WhatsApp/);
+    await expect(submit({ payment_method: 'transfer' })).rejects.toThrow(/Metode pembayaran/);
+  });
+
+  it('membatasi 5 pesanan per nomor per jam', async () => {
+    await enableCatalog();
+    for (let i = 0; i < 5; i++) await submit({}, [{ product_id: PRODUCT, qty: 1 }]);
+    await expect(submit({}, [{ product_id: PRODUCT, qty: 1 }])).rejects.toThrow(/Terlalu banyak/);
+    await submit({ phone: '081299990000' }, [{ product_id: PRODUCT, qty: 1 }]);
+  });
+
+  it('anon tidak bisa membaca/menulis tabel, toko lain tidak bisa melihat, kasir bisa memproses', async () => {
+    await enableCatalog();
+    const { id } = await submit();
+
+    await expect(asAnon('select * from online_orders')).rejects.toThrow(/permission denied/);
+    await expect(
+      asAnon(
+        `insert into online_orders (store_id, customer_name, customer_phone, items, total_amount)
+         values ('${OWNER_A}', 'x', '62812345678', '[]', 0)`
+      )
+    ).rejects.toThrow(/permission denied/);
+
+    expect(await as(OWNER_B, 'select * from online_orders')).toHaveLength(0);
+    expect(await as(OWNER_B, `update online_orders set status = 'cancelled' returning id`)).toHaveLength(0);
+
+    await joinAsCashier();
+    const updated = await as<{ status: string; transaction_id: string }>(
+      CASHIER,
+      `update online_orders set status = 'done', transaction_id = '${TX}' where id = $1 returning status, transaction_id`,
+      [id]
+    );
+    expect(updated).toEqual([{ status: 'done', transaction_id: TX }]);
+    await expect(as(CASHIER, `update online_orders set total_amount = 1 where id = $1`, [id])).rejects.toThrow(
+      /permission denied/
+    );
+  });
+});

@@ -1,5 +1,12 @@
 import { atom, computed } from 'nanostores';
 import { storeOwnerId, type Profile } from '@/features/auth/profile';
+import { orderCode } from '@/features/catalog/catalogUtils';
+import { completeActiveOnlineOrder, setActiveOnlineOrder } from '@/features/orders/onlineOrdersStore';
+import {
+  mapOrderPaymentMethod,
+  mapOrderToCartItems,
+  type OnlineOrder,
+} from '@/features/orders/ordersApi';
 import { db, type CartItem, type LocalProduct, type LocalTransaction, type PaymentMethod } from '@/lib/db';
 import type { ActionResult } from '@/lib/errors';
 import { syncPendingTransactions } from '@/lib/sync';
@@ -32,12 +39,49 @@ function resetCart(): void {
 }
 
 export async function loadCart(): Promise<void> {
-  cartItems.set(await db.cart.toArray());
+  const items = await db.cart.toArray();
+  cartItems.set(items);
+  if (items.length === 0) setActiveOnlineOrder(null);
 }
 
 export async function clearCart(): Promise<void> {
   resetCart();
+  setActiveOnlineOrder(null);
   await db.cart.clear();
+}
+
+export async function loadOrderIntoCart(
+  order: OnlineOrder,
+  storeId: string
+): Promise<ActionResult & { warnings?: string[] }> {
+  const localProducts = await db.products.where('user_id').equals(storeId).toArray();
+  const { cartItems: mapped, warnings } = mapOrderToCartItems(order.items, localProducts);
+  if (mapped.length === 0) {
+    return {
+      ok: false,
+      error: warnings[0] ?? 'Produk dalam pesanan ini tidak tersedia atau stok habis di kasir.',
+      warnings,
+    };
+  }
+
+  await db.transaction('rw', db.cart, async () => {
+    await db.cart.clear();
+    await db.cart.bulkPut(mapped);
+  });
+
+  resetCart();
+  lastTransaction.set(null);
+  cartItems.set(mapped);
+  paymentMethod.set(mapOrderPaymentMethod(order.payment_method));
+  setActiveOnlineOrder({
+    id: order.id,
+    code: orderCode(order.id),
+    customerName: order.customer_name,
+    paymentMethod: order.payment_method,
+    warnings,
+  });
+
+  return { ok: true, warnings };
 }
 
 export async function addToCart(product: LocalProduct): Promise<void> {
@@ -72,7 +116,9 @@ export async function updateQty(productId: string, qty: number): Promise<void> {
 }
 
 export async function removeFromCart(productId: string): Promise<void> {
-  cartItems.set(cartItems.get().filter((i) => i.product_id !== productId));
+  const next = cartItems.get().filter((i) => i.product_id !== productId);
+  cartItems.set(next);
+  if (next.length === 0) setActiveOnlineOrder(null);
   await db.cart.delete(productId);
 }
 
@@ -125,6 +171,7 @@ export async function checkout(profile: Profile): Promise<ActionResult> {
 
   resetCart();
   lastTransaction.set(transaction);
+  void completeActiveOnlineOrder(transaction.id);
   void syncPendingTransactions();
   return { ok: true };
 }
