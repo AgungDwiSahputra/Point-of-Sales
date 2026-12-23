@@ -44,7 +44,7 @@ describe('ordersApi helpers', () => {
     expect(mapOrderPaymentMethod('transfer')).toBe('cash');
   });
 
-  it('menyusun pesan WA penjual untuk menghubungi pembeli', () => {
+  it('menyusun pesan WA penjual untuk konfirmasi, siap diantar, dan selesai', () => {
     const order: OnlineOrder = {
       id: 'ab12cd34-0000-4000-8000-000000000001',
       store_id: 'u1',
@@ -61,13 +61,24 @@ describe('ordersApi helpers', () => {
       updated_at: '2026-12-22T10:00:00Z',
     };
 
-    const msg = buildSellerWhatsappMessage('Dapur Bunda', order);
-    expect(msg).toContain('Ibu Rina');
-    expect(msg).toContain('*Dapur Bunda*');
-    expect(msg).toContain('*#AB12CD*');
-    expect(msg).toContain('30.000');
-    expect(msg).toContain('QRIS');
-    expect(msg).toContain('2x Kopi Susu');
-    expect(msg).toContain('Blok C2 No. 15');
+    const accepted = buildSellerWhatsappMessage('Dapur Bunda', order, 'accepted');
+    expect(accepted).toContain('Ibu Rina');
+    expect(accepted).toContain('*Dapur Bunda*');
+    expect(accepted).toContain('*#AB12CD*');
+    expect(accepted).toContain('30.000');
+    expect(accepted).toContain('QRIS');
+    expect(accepted).toContain('2x Kopi Susu');
+    expect(accepted).toContain('Blok C2 No. 15');
+
+    const ready = buildSellerWhatsappMessage('Dapur Bunda', order, 'ready');
+    expect(ready).toContain('Ibu Rina');
+    expect(ready).toContain('*#AB12CD*');
+    expect(ready).toContain('siap dan sedang menuju alamat Anda');
+
+    const done = buildSellerWhatsappMessage('Dapur Bunda', order, 'done');
+    expect(done).toContain('Ibu Rina');
+    expect(done).toContain('*#AB12CD*');
+    expect(done).toContain('selesai diterima');
+    expect(done).toContain('*Dapur Bunda*');
   });
 });

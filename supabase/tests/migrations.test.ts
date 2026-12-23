@@ -390,6 +390,13 @@ describe('pesanan online', () => {
     expect(await as(OWNER_B, `update online_orders set status = 'cancelled' returning id`)).toHaveLength(0);
 
     await joinAsCashier();
+    const ready = await as<{ status: string }>(
+      CASHIER,
+      `update online_orders set status = 'ready' where id = $1 returning status`,
+      [id]
+    );
+    expect(ready).toEqual([{ status: 'ready' }]);
+
     const updated = await as<{ status: string; transaction_id: string }>(
       CASHIER,
       `update online_orders set status = 'done', transaction_id = '${TX}' where id = $1 returning status, transaction_id`,

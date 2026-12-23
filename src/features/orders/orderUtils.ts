@@ -6,7 +6,9 @@ import {
 import type { CartItem, LocalProduct, PaymentMethod } from '@/lib/db';
 import { formatRupiah } from '@/lib/format';
 
-export type OnlineOrderStatus = 'new' | 'processing' | 'done' | 'cancelled';
+export type OnlineOrderStatus = 'new' | 'processing' | 'ready' | 'done' | 'cancelled';
+
+export type OrderWhatsappKind = 'accepted' | 'ready' | 'done';
 
 export interface OnlineOrderItem {
   product_id: string;
@@ -94,11 +96,26 @@ export function mapOrderPaymentMethod(method: CatalogPaymentMethod): PaymentMeth
   return method === 'qris' ? 'qris' : 'cash';
 }
 
-export function buildSellerWhatsappMessage(storeName: string, order: OnlineOrder): string {
+export function buildSellerWhatsappMessage(
+  storeName: string,
+  order: OnlineOrder,
+  kind: OrderWhatsappKind = 'accepted'
+): string {
   const code = orderCode(order.id);
+  const total = formatRupiah(order.total_amount);
+  const payment = paymentMethodLabel(order.payment_method);
+
+  if (kind === 'ready') {
+    return `Halo Kak ${order.customer_name}, pesanan *${code}* dari *${storeName}* (${total} · ${payment}) sudah siap dan sedang menuju alamat Anda. Mohon ditunggu ya.`;
+  }
+
+  if (kind === 'done') {
+    return `Halo Kak ${order.customer_name}, pesanan *${code}* (${total}) sudah selesai diterima. Terima kasih sudah belanja di *${storeName}*!`;
+  }
+
   const lines = [
     `Halo Kak ${order.customer_name}, kami dari *${storeName}*.`,
-    `Pesanan *${code}* (${formatRupiah(order.total_amount)} · ${paymentMethodLabel(order.payment_method)}) sudah kami terima:`,
+    `Pesanan *${code}* (${total} · ${payment}) sudah kami terima:`,
     ...order.items.map((item) => `• ${item.qty}x ${item.name}`),
   ];
   if (order.customer_address) {

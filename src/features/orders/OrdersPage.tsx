@@ -25,6 +25,7 @@ import {
   buildSellerWhatsappMessage,
   type OnlineOrder,
   type OnlineOrderStatus,
+  type OrderWhatsappKind,
 } from './ordersApi';
 
 interface OrdersPageProps {
@@ -32,6 +33,8 @@ interface OrdersPageProps {
   storeName: string;
   onProcessOrder: (order: OnlineOrder) => Promise<string | null>;
 }
+
+const STATUS_ORDER: readonly OnlineOrderStatus[] = ['new', 'processing', 'ready', 'done', 'cancelled'];
 
 const STATUS_META: Record<
   OnlineOrderStatus,
@@ -49,6 +52,12 @@ const STATUS_META: Record<
     emptyTitle: 'Tidak ada pesanan yang sedang diproses',
     emptyDesc: 'Pilih "Proses ke Kasir" pada pesanan baru untuk mulai menyiapkan transaksi.',
   },
+  ready: {
+    label: 'Siap Diantar',
+    tone: 'brand',
+    emptyTitle: 'Tidak ada pesanan siap diantar',
+    emptyDesc: 'Tandai pesanan sebagai "Siap Diantar" saat sudah dikemas dan siap dikirim ke pembeli.',
+  },
   done: {
     label: 'Selesai',
     tone: 'brand',
@@ -62,6 +71,13 @@ const STATUS_META: Record<
     emptyDesc: 'Pesanan yang dibatalkan akan tampil di tab ini.',
   },
 };
+
+function whatsappActionFor(status: OnlineOrderStatus): { label: string; kind: OrderWhatsappKind } {
+  if (status === 'ready') return { label: 'WA Siap Diantar', kind: 'ready' };
+  if (status === 'done') return { label: 'WA Pesanan Selesai', kind: 'done' };
+  if (status === 'cancelled') return { label: 'Hubungi via WA', kind: 'accepted' };
+  return { label: 'WA Konfirmasi', kind: 'accepted' };
+}
 
 export default function OrdersPage({ storeId, storeName, onProcessOrder }: OrdersPageProps) {
   const orders = useStore(onlineOrders);
@@ -86,16 +102,16 @@ export default function OrdersPage({ storeId, storeName, onProcessOrder }: Order
   }, []);
 
   const counts = useMemo(() => {
-    const map: Record<OnlineOrderStatus, number> = { new: 0, processing: 0, done: 0, cancelled: 0 };
+    const map: Record<OnlineOrderStatus, number> = { new: 0, processing: 0, ready: 0, done: 0, cancelled: 0 };
     for (const order of orders) map[order.status] += 1;
     return map;
   }, [orders]);
 
   const filterOptions = useMemo(
     () =>
-      (['new', 'processing', 'done', 'cancelled'] as const).map((status) => {
+      STATUS_ORDER.map((status) => {
         const count = counts[status];
-        const showCount = (status === 'new' || status === 'processing') && count > 0;
+        const showCount = (status === 'new' || status === 'processing' || status === 'ready') && count > 0;
         return {
           key: status,
           label: showCount ? `${STATUS_META[status].label} (${count})` : STATUS_META[status].label,
@@ -170,6 +186,7 @@ export default function OrdersPage({ storeId, storeName, onProcessOrder }: Order
                 busy={busyId === order.id}
                 confirmingCancel={confirmCancelId === order.id}
                 onProcess={() => handleProcess(order)}
+                onMarkReady={() => handleStatusChange(order.id, 'ready')}
                 onMarkDone={() => handleStatusChange(order.id, 'done')}
                 onAskCancel={() => setConfirmCancelId(order.id)}
                 onAbortCancel={() => setConfirmCancelId(null)}
@@ -189,6 +206,7 @@ interface OrderCardProps {
   busy: boolean;
   confirmingCancel: boolean;
   onProcess: () => void;
+  onMarkReady: () => void;
   onMarkDone: () => void;
   onAskCancel: () => void;
   onAbortCancel: () => void;
@@ -201,6 +219,7 @@ function OrderCard({
   busy,
   confirmingCancel,
   onProcess,
+  onMarkReady,
   onMarkDone,
   onAskCancel,
   onAbortCancel,
@@ -208,8 +227,12 @@ function OrderCard({
 }: OrderCardProps) {
   const code = orderCode(order.id);
   const meta = STATUS_META[order.status];
-  const isOpen = order.status === 'new' || order.status === 'processing';
-  const waUrl = buildWhatsappUrl(order.customer_phone, buildSellerWhatsappMessage(storeName, order));
+  const isOpen = order.status === 'new' || order.status === 'processing' || order.status === 'ready';
+  const waAction = whatsappActionFor(order.status);
+  const waUrl = buildWhatsappUrl(
+    order.customer_phone,
+    buildSellerWhatsappMessage(storeName, order, waAction.kind)
+  );
 
   return (
     <Card class="flex flex-col gap-3 p-4">
@@ -255,22 +278,32 @@ function OrderCard({
           </Button>
         )}
 
-        <a
-          href={waUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-tag-gray-fg transition hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/25"
-        >
-          <ExternalLinkIcon class="size-4" />
-          Hubungi via WA
-        </a>
+        {(order.status === 'new' || order.status === 'processing') && (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onMarkReady}>
+            Siap Diantar
+          </Button>
+        )}
 
-        {order.status === 'processing' && (
+        {(order.status === 'processing' || order.status === 'ready') && (
           <Button variant="secondary" size="sm" disabled={busy} onClick={onMarkDone}>
             <CheckIcon class="size-4" />
             Tandai Selesai
           </Button>
         )}
+
+        <a
+          href={waUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          class={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/25 ${
+            order.status === 'done'
+              ? 'flex-1 bg-accent-tint text-brand hover:bg-accent/20'
+              : 'border border-line bg-surface text-tag-gray-fg hover:bg-surface-alt'
+          }`}
+        >
+          <ExternalLinkIcon class="size-4" />
+          {waAction.label}
+        </a>
 
         {isOpen &&
           (confirmingCancel ? (

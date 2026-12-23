@@ -11,6 +11,7 @@ export {
   type OnlineOrderItem,
   type OnlineOrderStatus,
   type OrderCartMapping,
+  type OrderWhatsappKind,
 } from './orderUtils';
 
 function normalizePayment(raw: unknown): CatalogPaymentMethod {
@@ -18,7 +19,7 @@ function normalizePayment(raw: unknown): CatalogPaymentMethod {
 }
 
 function normalizeStatus(raw: unknown): OnlineOrderStatus {
-  if (raw === 'processing' || raw === 'done' || raw === 'cancelled') return raw;
+  if (raw === 'processing' || raw === 'ready' || raw === 'done' || raw === 'cancelled') return raw;
   return 'new';
 }
 
