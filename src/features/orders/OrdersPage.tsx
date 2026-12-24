@@ -77,10 +77,10 @@ const STATUS_META: Record<
 };
 
 function whatsappActionFor(status: OnlineOrderStatus): { label: string; kind: OrderWhatsappKind } {
+  if (status === 'new') return { label: 'WA Konfirmasi', kind: 'accepted' };
   if (status === 'ready') return { label: 'WA Siap Diantar', kind: 'ready' };
   if (status === 'done') return { label: 'WA Pesanan Selesai', kind: 'done' };
-  if (status === 'cancelled') return { label: 'Hubungi via WA', kind: 'accepted' };
-  return { label: 'WA Konfirmasi', kind: 'accepted' };
+  return { label: 'Chat WA', kind: 'chat' };
 }
 
 export default function OrdersPage({ storeId, storeName, onProcessOrder }: OrdersPageProps) {

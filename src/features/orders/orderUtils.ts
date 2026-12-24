@@ -8,7 +8,17 @@ import { formatRupiah } from '@/lib/format';
 
 export type OnlineOrderStatus = 'new' | 'processing' | 'ready' | 'done' | 'cancelled';
 
-export type OrderWhatsappKind = 'accepted' | 'ready' | 'done';
+export type OrderWhatsappKind = 'accepted' | 'chat' | 'ready' | 'done';
+
+const HONORIFIC_PREFIX =
+  /^(?:ibu|bu|bapak|pak|bpk|bp|kakak|kak|ka|mas|mbak|mba|bang|abang|om|tante|teteh|teh|kang|aa|koh|ko|cici|cik|ci|ustadzah|ustazah|ustadz|ust|hj|h|drg|dr|prof|ny|tn|sdri|sdr|mrs|mr|ms|miss)(?:\.|\s+)/i;
+
+// Tambahkan "Kak" hanya jika nama belum diawali sapaan (Ibu, Bapak, Pak, Bu, Bpk, Mas, Mba, dll.).
+export function formatCustomerGreeting(rawName: string): string {
+  const clean = rawName.trim().replace(/\s+/g, ' ');
+  if (!clean) return 'Kak';
+  return HONORIFIC_PREFIX.test(clean) ? clean : `Kak ${clean}`;
+}
 
 export interface OnlineOrderItem {
   product_id: string;
@@ -111,20 +121,25 @@ export function buildSellerWhatsappMessage(
   kind: OrderWhatsappKind = 'accepted'
 ): string {
   const code = orderCode(order.id);
+  const greeting = formatCustomerGreeting(order.customer_name);
   const total = formatRupiah(order.total_amount);
   const payment = paymentMethodLabel(order.payment_method);
 
+  if (kind === 'chat') {
+    return `Halo ${greeting}, kami dari *${storeName}* terkait pesanan *${code}*.`;
+  }
+
   if (kind === 'ready') {
-    return `Halo Kak ${order.customer_name}, pesanan *${code}* dari *${storeName}* (${total} · ${payment}) sudah siap dan sedang menuju alamat Anda. Mohon ditunggu ya.`;
+    return `Halo ${greeting}, pesanan *${code}* dari *${storeName}* (${total} · ${payment}) sudah siap dan sedang menuju alamat Anda. Mohon ditunggu ya.`;
   }
 
   if (kind === 'done') {
-    const base = `Halo Kak ${order.customer_name}, pesanan *${code}* (${total}) sudah selesai diantar. Terima kasih sudah belanja di *${storeName}*!`;
+    const base = `Halo ${greeting}, pesanan *${code}* (${total}) sudah selesai diantar. Terima kasih sudah belanja di *${storeName}*!`;
     return order.delivery_proof_url ? `${base}\nBukti antar: ${order.delivery_proof_url}` : base;
   }
 
   const lines = [
-    `Halo Kak ${order.customer_name}, kami dari *${storeName}*.`,
+    `Halo ${greeting}, kami dari *${storeName}*.`,
     `Pesanan *${code}* (${total} · ${payment}) sudah kami terima:`,
     ...order.items.map((item) => `• ${item.qty}x ${item.name}`),
   ];

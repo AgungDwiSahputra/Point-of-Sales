@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LocalProduct } from '@/lib/db';
 import {
   buildSellerWhatsappMessage,
+  formatCustomerGreeting,
   mapOrderPaymentMethod,
   mapOrderToCartItems,
   nextStatusAfterCheckout,
@@ -52,7 +53,21 @@ describe('ordersApi helpers', () => {
     expect(nextStatusAfterCheckout('done')).toBe('done');
   });
 
-  it('menyusun pesan WA penjual untuk konfirmasi, siap diantar, dan selesai (dengan/tanpa foto bukti)', () => {
+  it('menghindari sapaan Kak ganda jika nama sudah memiliki sebutan', () => {
+    expect(formatCustomerGreeting('Ibu Salma')).toBe('Ibu Salma');
+    expect(formatCustomerGreeting('Bu Rina')).toBe('Bu Rina');
+    expect(formatCustomerGreeting('Bapak Hendra')).toBe('Bapak Hendra');
+    expect(formatCustomerGreeting('Pak Budi')).toBe('Pak Budi');
+    expect(formatCustomerGreeting('BPK. Andi')).toBe('BPK. Andi');
+    expect(formatCustomerGreeting('Kak Ani')).toBe('Kak Ani');
+    expect(formatCustomerGreeting('Mas Eko')).toBe('Mas Eko');
+    expect(formatCustomerGreeting('Mba Sari')).toBe('Mba Sari');
+    expect(formatCustomerGreeting('Salma')).toBe('Kak Salma');
+    expect(formatCustomerGreeting('  Budi  Santoso ')).toBe('Kak Budi Santoso');
+    expect(formatCustomerGreeting('')).toBe('Kak');
+  });
+
+  it('menyusun pesan WA penjual untuk konfirmasi, chat netral, siap diantar, dan selesai', () => {
     const order: OnlineOrder = {
       id: 'ab12cd34-0000-4000-8000-000000000001',
       store_id: 'u1',
@@ -71,7 +86,8 @@ describe('ordersApi helpers', () => {
     };
 
     const accepted = buildSellerWhatsappMessage('Dapur Bunda', order, 'accepted');
-    expect(accepted).toContain('Ibu Rina');
+    expect(accepted).toContain('Halo Ibu Rina,');
+    expect(accepted).not.toContain('Kak Ibu');
     expect(accepted).toContain('*Dapur Bunda*');
     expect(accepted).toContain('*#AB12CD*');
     expect(accepted).toContain('30.000');
@@ -79,13 +95,16 @@ describe('ordersApi helpers', () => {
     expect(accepted).toContain('2x Kopi Susu');
     expect(accepted).toContain('Blok C2 No. 15');
 
+    const chat = buildSellerWhatsappMessage('Dapur Bunda', { ...order, customer_name: 'Salma' }, 'chat');
+    expect(chat).toBe('Halo Kak Salma, kami dari *Dapur Bunda* terkait pesanan *#AB12CD*.');
+
     const ready = buildSellerWhatsappMessage('Dapur Bunda', order, 'ready');
-    expect(ready).toContain('Ibu Rina');
+    expect(ready).toContain('Halo Ibu Rina,');
     expect(ready).toContain('*#AB12CD*');
     expect(ready).toContain('siap dan sedang menuju alamat Anda');
 
     const done = buildSellerWhatsappMessage('Dapur Bunda', order, 'done');
-    expect(done).toContain('Ibu Rina');
+    expect(done).toContain('Halo Ibu Rina,');
     expect(done).toContain('*#AB12CD*');
     expect(done).toContain('selesai diantar');
     expect(done).not.toContain('Bukti antar:');
