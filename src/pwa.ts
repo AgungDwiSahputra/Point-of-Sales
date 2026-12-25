@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
+import '@/features/pwa/installStore';
 
 registerSW({ immediate: true });
 

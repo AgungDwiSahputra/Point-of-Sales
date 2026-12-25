@@ -15,6 +15,9 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		<link rel="icon" href={`${base}/favicon.ico`} />
 		<link rel="manifest" href={`${base}/manifest.webmanifest`} />
 		<link rel="apple-touch-icon" href={`${base}/icons/icon-192.png`} />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-title" content="Sahma.id" />
 		<meta name="theme-color" content="#16795a" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="generator" content={Astro.generator} />

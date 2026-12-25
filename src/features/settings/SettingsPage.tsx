@@ -1,7 +1,7 @@
 import { useStore } from '@nanostores/preact';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { LogoutIcon } from '@/components/icons';
+import { CheckIcon, DownloadIcon, LogoutIcon } from '@/components/icons';
 import Alert from '@/components/ui/Alert';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
@@ -11,6 +11,7 @@ import StoreForm from '@/features/auth/StoreForm';
 import { clearCart, lastTransaction } from '@/features/cart/cartStore';
 import { connectPrinter, isBluetoothPrintingSupported, printerConnected } from '@/features/printer/printer';
 import PrinterStatus from '@/features/printer/PrinterStatus';
+import { appInstalled, canInstallApp, promptInstallApp } from '@/features/pwa/installStore';
 import CashierSection from './CashierSection';
 import CatalogSection from './CatalogSection';
 
@@ -31,9 +32,66 @@ export default function SettingsPage({ profile }: { profile: Profile }) {
           </Section>
         </>
       )}
+      <AppInstallSection />
       <PrinterSection />
       <AccountSection />
     </div>
+  );
+}
+
+function AppInstallSection() {
+  const installed = useStore(appInstalled);
+  const installable = useStore(canInstallApp);
+  const [installing, setInstalling] = useState(false);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+
+  const handleInstall = async () => {
+    setInstalling(true);
+    setStatusNote(null);
+    const outcome = await promptInstallApp();
+    setInstalling(false);
+    if (outcome === 'accepted') {
+      setStatusNote('Aplikasi sedang dipasang. Cek layar utama atau daftar semua aplikasi (App Drawer).');
+    } else if (outcome === 'dismissed') {
+      setStatusNote('Pemasangan dibatalkan. Anda bisa mencoba lagi kapan saja.');
+    }
+  };
+
+  return (
+    <Section
+      title="Aplikasi di HP (PWA)"
+      description="Pasang Sahma.id di HP agar bisa dibuka cepat tanpa browser dan tetap berjalan saat offline."
+    >
+      {installed ? (
+        <div class="flex items-center gap-2 text-sm font-medium text-brand">
+          <CheckIcon class="size-4 shrink-0" />
+          <span>Aplikasi sudah terpasang di perangkat ini.</span>
+        </div>
+      ) : installable ? (
+        <div class="flex flex-col gap-2">
+          <Button class="self-start" disabled={installing} onClick={handleInstall}>
+            <DownloadIcon class="size-4" />
+            {installing ? 'Memasang...' : 'Install Aplikasi ke HP'}
+          </Button>
+          <p class="text-xs text-ink-muted">
+            Jika setelah install ikon belum muncul di layar depan, cek daftar semua aplikasi (App Drawer) lalu seret ke layar utama.
+          </p>
+        </div>
+      ) : (
+        <div class="space-y-1.5 text-xs leading-relaxed text-ink-muted">
+          <p>
+            Tombol install otomatis sedang tidak tersedia (biasanya karena aplikasi sudah terpasang di{' '}
+            <strong class="text-ink">App Drawer</strong> atau belum dibuka langsung di Chrome/Safari).
+          </p>
+          <p>
+            <strong class="text-ink">Chrome Android:</strong> ketuk menu <strong class="text-ink">⋮</strong> →{' '}
+            <strong class="text-ink">Tambahkan ke layar utama / Install aplikasi</strong>. Di Xiaomi/Oppo/Vivo, pastikan
+            izin <strong class="text-ink">Pintasan layar utama</strong> untuk Chrome sudah aktif.
+          </p>
+        </div>
+      )}
+      {statusNote && <Alert tone="success">{statusNote}</Alert>}
+    </Section>
   );
 }
 
