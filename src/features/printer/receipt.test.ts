@@ -54,3 +54,18 @@ it('memindahkan rincian ke baris kedua saat nama produk terlalu panjang untuk ke
 it('tidak mencetak baris alamat untuk toko yang belum mengisinya', () => {
   expect(printedText({ name: 'Toko Uji', address: null })).toMatch(/TOKO UJI[^-]*-{32}/);
 });
+
+it('mencetak baris Tambahan beserta keterangannya jika ada biaya tambahan', () => {
+  const withExtra: PrintableTransaction = {
+    ...transaction,
+    discount_amount: 0,
+    shipping_amount: 0,
+    extra_fee_amount: 2_000,
+    extra_fee_note: 'Level 5-6 (2 porsi)',
+    total_amount: 27_000,
+  };
+  const text = new TextDecoder('latin1').decode(buildReceipt(withExtra, { name: 'Toko Uji' }, device));
+  expect(text).toContain('Tambahan    : 2.000');
+  expect(text).toContain('(Level 5-6 (2 porsi))');
+  expect(text).toContain('GRAND TOTAL : Rp27.000');
+});

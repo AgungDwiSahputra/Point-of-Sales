@@ -8,6 +8,8 @@ const tx = (overrides: Partial<ReportTransaction> = {}): ReportTransaction => ({
   total_amount: 10_000,
   discount_amount: 0,
   shipping_amount: 0,
+  extra_fee_amount: 0,
+  extra_fee_note: null,
   payment_method: 'cash',
   cash_received: null,
   cashier_name: null,
@@ -68,8 +70,10 @@ describe('bucketSales', () => {
 describe('toCsv', () => {
   const [header, row] = toCsv([
     tx({
-      total_amount: 12_100,
+      total_amount: 13_100,
       shipping_amount: 1_000,
+      extra_fee_amount: 1_000,
+      extra_fee_note: 'Level 5-6',
       cash_received: 20_000,
       items: [{ product_id: 'a', name: '=HYPERLINK("x");Kopi', price: 5_000, qty: 2 }],
     }),
@@ -81,7 +85,7 @@ describe('toCsv', () => {
 
   it('menetralkan rumus, meng-escape kutip, dan menghitung pajak', () => {
     expect(row).toBe(
-      `tx-1;2026-07-15;10:00;Pemilik;"'=HYPERLINK(""x"");Kopi x2";10000;0;1100;1000;12100;Cash;20000;Selesai`
+      `tx-1;2026-07-15;10:00;Pemilik;"'=HYPERLINK(""x"");Kopi x2";10000;0;1100;1000;Level 5-6;1000;13100;Cash;20000;Selesai`
     );
   });
 });

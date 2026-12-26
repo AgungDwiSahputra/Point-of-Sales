@@ -38,13 +38,21 @@ describe('calculateTotals', () => {
   it('tidak menghasilkan total negatif saat diskon melebihi subtotal', () => {
     expect(calculateTotals({ items, discount: 50_000, taxRatePercent: 11, shipping: 5_000 }).total).toBe(5_000);
   });
+  it('menambahkan biaya tambahan (extraFee) ke total tanpa mengubah nilai pajak', () => {
+    expect(calculateTotals({ items, discount: 0, taxRatePercent: 0, shipping: 0, extraFee: 2_000 })).toEqual({
+      subtotal: 33_500,
+      taxable: 33_500,
+      tax: 0,
+      total: 35_500,
+    });
+  });
 });
 
 describe('deriveTax', () => {
   it.each([
-    { discount: 0, taxRatePercent: 11, shipping: 0 },
-    { discount: 3_500, taxRatePercent: 11, shipping: 10_000 },
-    { discount: 50_000, taxRatePercent: 11, shipping: 5_000 },
+    { discount: 0, taxRatePercent: 11, shipping: 0, extraFee: 0 },
+    { discount: 3_500, taxRatePercent: 11, shipping: 10_000, extraFee: 2_000 },
+    { discount: 50_000, taxRatePercent: 11, shipping: 5_000, extraFee: 1_000 },
   ])('mengembalikan pajak yang sama dengan saat checkout: %o', (input) => {
     const totals = calculateTotals({ items, ...input });
     expect(
@@ -53,6 +61,7 @@ describe('deriveTax', () => {
         total_amount: totals.total,
         discount_amount: input.discount,
         shipping_amount: input.shipping,
+        extra_fee_amount: input.extraFee,
       })
     ).toBe(totals.tax);
   });

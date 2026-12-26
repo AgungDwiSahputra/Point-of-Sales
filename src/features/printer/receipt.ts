@@ -12,6 +12,8 @@ export interface PrintableTransaction {
   total_amount: number;
   discount_amount: number;
   shipping_amount: number;
+  extra_fee_amount?: number;
+  extra_fee_note?: string | null;
   payment_method: PaymentMethod;
   cash_received?: number | null;
   client_created_at: string;
@@ -127,6 +129,13 @@ export function buildReceipt(
   }
   if (tax > 0) {
     encoder.line(labelLine('Pajak', formatThousands(tax)));
+  }
+  if ((transaction.extra_fee_amount ?? 0) > 0) {
+    encoder.line(labelLine('Tambahan', formatThousands(transaction.extra_fee_amount ?? 0)));
+    const extraNote = transaction.extra_fee_note?.trim();
+    if (extraNote) {
+      encoder.line(`  (${extraNote.slice(0, columns - 4)})`);
+    }
   }
   if (transaction.shipping_amount > 0) {
     encoder.line(labelLine('Ongkir', formatThousands(transaction.shipping_amount)));

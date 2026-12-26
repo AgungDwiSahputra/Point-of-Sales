@@ -32,6 +32,8 @@ export interface LocalTransaction {
   total_amount: number; // rupiah bulat (integer), bukan desimal/float
   discount_amount: number; // rupiah bulat (integer) - dicatat terpisah supaya bisa ditampilkan lagi di struk
   shipping_amount: number; // rupiah bulat (integer) - ongkir
+  extra_fee_amount?: number; // rupiah bulat (integer) - biaya tambahan/add-on (mis. level pedas 5-6, topping)
+  extra_fee_note?: string; // keterangan singkat biaya tambahan (opsional)
   payment_method: PaymentMethod;
   cash_received?: number; // uang tunai yang diterima; kosong untuk QRIS atau uang pas yang tidak diisi
   items: TransactionItem[];

@@ -109,6 +109,12 @@ export default function TransactionRow({
           <dl class="flex flex-col gap-1.5 border-t border-line pt-3 text-sm text-ink-muted empty:hidden">
             {tx.discount_amount > 0 && <DetailRow label="Diskon" value={-tx.discount_amount} />}
             {tax > 0 && <DetailRow label="Pajak" value={tax} />}
+            {tx.extra_fee_amount > 0 && (
+              <DetailRow
+                label={tx.extra_fee_note ? `Tambahan (${tx.extra_fee_note})` : 'Tambahan'}
+                value={tx.extra_fee_amount}
+              />
+            )}
             {tx.shipping_amount > 0 && <DetailRow label="Ongkir" value={tx.shipping_amount} />}
             {tx.cash_received !== null && (
               <>

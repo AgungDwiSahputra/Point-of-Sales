@@ -19,14 +19,17 @@ export const cartItemCount = computed(cartItems, sumQty);
 export const discountAmount = atom(0);
 export const taxRatePercent = atom(0);
 export const shippingAmount = atom(0);
+export const extraFeeAmount = atom(0);
+export const extraFeeNote = atom('');
 export const paymentMethod = atom<PaymentMethod>('cash');
 export const cashReceived = atom<number | null>(null); // null = uang pas
 
 export const lastTransaction = atom<LocalTransaction | null>(null);
 
 export const cartTotals = computed(
-  [cartItems, discountAmount, taxRatePercent, shippingAmount],
-  (items, discount, taxRate, shipping) => calculateTotals({ items, discount, taxRatePercent: taxRate, shipping })
+  [cartItems, discountAmount, taxRatePercent, shippingAmount, extraFeeAmount],
+  (items, discount, taxRate, shipping, extraFee) =>
+    calculateTotals({ items, discount, taxRatePercent: taxRate, shipping, extraFee })
 );
 
 function resetCart(): void {
@@ -34,6 +37,8 @@ function resetCart(): void {
   discountAmount.set(0);
   taxRatePercent.set(0);
   shippingAmount.set(0);
+  extraFeeAmount.set(0);
+  extraFeeNote.set('');
   paymentMethod.set('cash');
   cashReceived.set(null);
 }
@@ -118,8 +123,12 @@ export async function updateQty(productId: string, qty: number): Promise<void> {
 
 export async function removeFromCart(productId: string): Promise<void> {
   const next = cartItems.get().filter((i) => i.product_id !== productId);
-  cartItems.set(next);
-  if (next.length === 0) setActiveOnlineOrder(null);
+  if (next.length === 0) {
+    resetCart();
+    setActiveOnlineOrder(null);
+  } else {
+    cartItems.set(next);
+  }
   await db.cart.delete(productId);
 }
 
@@ -134,6 +143,8 @@ export async function checkout(profile: Profile): Promise<ActionResult> {
   if (items.length === 0) return { ok: false, error: 'Keranjang kosong' };
   if (received !== null && received < total) return { ok: false, error: 'Uang yang diterima kurang dari total.' };
 
+  const extraFee = extraFeeAmount.get();
+  const trimmedExtraNote = extraFee > 0 ? extraFeeNote.get().trim().slice(0, 120) : '';
   const storeId = storeOwnerId(profile);
   const transaction: LocalTransaction = {
     id: crypto.randomUUID(),
@@ -142,6 +153,8 @@ export async function checkout(profile: Profile): Promise<ActionResult> {
     total_amount: total,
     discount_amount: discountAmount.get(),
     shipping_amount: shippingAmount.get(),
+    extra_fee_amount: extraFee,
+    extra_fee_note: trimmedExtraNote || undefined,
     payment_method: method,
     cash_received: received ?? undefined,
     items: items.map(({ product_id, name, price, qty }) => ({ product_id, name, price, qty })),

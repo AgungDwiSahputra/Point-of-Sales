@@ -7,6 +7,8 @@ export interface ReportTransaction {
   total_amount: number;
   discount_amount: number;
   shipping_amount: number;
+  extra_fee_amount: number;
+  extra_fee_note: string | null;
   payment_method: PaymentMethod;
   cash_received: number | null;
   cashier_name: string | null;
@@ -31,6 +33,8 @@ function toReportTransaction(tx: RawTransaction): ReportTransaction {
     total_amount: money(tx.total_amount),
     discount_amount: money(tx.discount_amount),
     shipping_amount: money(tx.shipping_amount),
+    extra_fee_amount: money(tx.extra_fee_amount),
+    extra_fee_note: typeof tx.extra_fee_note === 'string' && tx.extra_fee_note.trim() ? tx.extra_fee_note.trim() : null,
     payment_method: tx.payment_method === 'qris' ? 'qris' : 'cash',
     cash_received: tx.cash_received == null ? null : money(tx.cash_received),
     cashier_name: (tx.cashier_name as string | undefined) ?? null,

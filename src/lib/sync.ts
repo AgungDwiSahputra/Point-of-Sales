@@ -94,6 +94,8 @@ async function syncOne(tx: LocalTransaction): Promise<'ok' | 'rejected' | 'unrea
       total_amount: tx.total_amount,
       discount_amount: tx.discount_amount ?? 0,
       shipping_amount: tx.shipping_amount ?? 0,
+      extra_fee_amount: tx.extra_fee_amount ?? 0,
+      extra_fee_note: tx.extra_fee_note ?? null,
       payment_method: tx.payment_method ?? 'cash',
       cash_received: tx.cash_received ?? null,
       items: tx.items,

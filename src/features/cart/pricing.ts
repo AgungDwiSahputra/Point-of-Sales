@@ -8,6 +8,7 @@ export interface PricingInput {
   discount: number;
   taxRatePercent: number;
   shipping: number;
+  extraFee?: number;
 }
 
 export interface Totals {
@@ -25,12 +26,12 @@ export function sumQty(items: readonly Pick<PricedItem, 'qty'>[]): number {
   return items.reduce((sum, item) => sum + item.qty, 0);
 }
 
-// Semua nilai rupiah bulat. Ongkir ditambahkan setelah pajak karena bukan bagian nilai barang.
-export function calculateTotals({ items, discount, taxRatePercent, shipping }: PricingInput): Totals {
+// Semua nilai rupiah bulat. Ongkir & biaya tambahan ditambahkan setelah pajak.
+export function calculateTotals({ items, discount, taxRatePercent, shipping, extraFee = 0 }: PricingInput): Totals {
   const subtotal = sumSubtotal(items);
   const taxable = Math.max(0, subtotal - discount);
   const tax = Math.round(taxable * (taxRatePercent / 100));
-  return { subtotal, taxable, tax, total: taxable + tax + shipping };
+  return { subtotal, taxable, tax, total: taxable + tax + extraFee + shipping };
 }
 
 // Pajak tidak disimpan per transaksi, jadi diturunkan balik dari total yang tersimpan.
@@ -39,9 +40,10 @@ export function deriveTax(transaction: {
   total_amount: number;
   discount_amount: number;
   shipping_amount: number;
+  extra_fee_amount?: number;
 }): number {
   const taxable = Math.max(0, sumSubtotal(transaction.items) - transaction.discount_amount);
-  return transaction.total_amount - taxable - transaction.shipping_amount;
+  return transaction.total_amount - taxable - transaction.shipping_amount - (transaction.extra_fee_amount ?? 0);
 }
 
 const NOTE_STEPS = [5_000, 10_000, 20_000, 50_000, 100_000];

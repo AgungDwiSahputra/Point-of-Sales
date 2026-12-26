@@ -168,10 +168,17 @@ describe('akun kasir', () => {
 });
 
 describe('sync_transaction dan void_transaction', () => {
-  it('pengiriman ulang tidak memotong stok dua kali', async () => {
-    expect(await sync(OWNER_A, payload())).toBe('synced');
-    expect(await sync(OWNER_A, payload())).toBe('synced');
+  it('pengiriman ulang tidak memotong stok dua kali dan menyimpan biaya tambahan', async () => {
+    expect(
+      await sync(OWNER_A, payload({ total_amount: 11_000, extra_fee_amount: 1_000, extra_fee_note: 'Level 5-6' }))
+    ).toBe('synced');
+    expect(await sync(OWNER_A, payload({ total_amount: 11_000, extra_fee_amount: 1_000 }))).toBe('synced');
     expect(await stock()).toBe(8);
+    const rows = await as<{ extra_fee_amount: string; extra_fee_note: string }>(
+      OWNER_A,
+      `select extra_fee_amount, extra_fee_note from transactions where id = '${TX}'`
+    );
+    expect(rows).toEqual([{ extra_fee_amount: '1000.00', extra_fee_note: 'Level 5-6' }]);
   });
 
   it('melewati produk yang sudah dipotong aplikasi versi lama', async () => {
